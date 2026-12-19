@@ -2,7 +2,7 @@ module github.com/dvalfrid/proton-mail-mcp/tools
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 tool (
 	github.com/evilmartians/lefthook/v2
@@ -244,7 +244,7 @@ require (
 	golang.org/x/exp/typeparams v0.0.0-20260811152304-ee035b5b010f // indirect
 	golang.org/x/image v0.48.0 // indirect
 	golang.org/x/mod v0.42.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/telemetry v0.0.0-20261010193011-f71dc92da45e // indirect
