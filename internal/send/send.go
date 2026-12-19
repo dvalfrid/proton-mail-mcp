@@ -119,7 +119,7 @@ func Prepare(raw []byte, recipients []string) (Message, error) {
 		return Message{}, fmt.Errorf("%w: %w", ErrNotSendable, err)
 	}
 	out.Write(body)
-	return Message{From: from[0].Address, Recipients: have, Subject: subject, data: out.Bytes()}, nil
+	return Message{From: from[0].Address, Recipients: have, Subject: subject, data: sevenBitHeaders(out.Bytes())}, nil
 }
 
 // sameAddresses reports whether a and b hold the same addresses, ignoring

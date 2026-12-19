@@ -328,6 +328,13 @@ SMTP never sends an existing draft directly.
 
 **Body type. Verified in source.** The parsed message must be `text/plain` or `text/html`. Other types give `ErrUnsupportedOutgoingMIME`.
 
+**7-bit clean headers.** Proton refuses a message whose MIME is not 7-bit clean: `MIME body is not 7-bit clean (Code=2001)`.
+
+- **Seen** (issue #221): `send_draft` was refused this way for a draft whose attachment had `ö` in its name, and sent fine once the name was ASCII. The body and subject had å, ä and ö both times.
+- **Verified in source.** Bridge sends the parsed message's `MIMEBody`, which its writer builds from the part headers as they are; it re-encodes a part's body in base64 when that isn't 7-bit, but never a header ([pkg/message/parser/writer.go](https://github.com/ProtonMail/proton-bridge/blob/36d7b6a63256bbf4cf0b3fba9bb7854db32abff2/pkg/message/parser/writer.go#L37)).
+- **Inferred / unconfirmed.** Where the raw `ö` came from. Our draft writer encodes the name (RFC 2047), and Bridge's IMAP side does too (`getAttachmentPartHeader`, [build.go](https://github.com/ProtonMail/proton-bridge/blob/36d7b6a63256bbf4cf0b3fba9bb7854db32abff2/pkg/message/build.go)), but it starts from the attachment's stored headers, which may carry raw UTF-8.
+- **So** `internal/send` encodes every non-ASCII header field before submitting: `filename` as RFC 2231, `name`, other fields and display names as RFC 2047. Bodies are left as they are.
+
 **Size limits.**
 
 - **SMTP.** Bridge doesn't set `MaxMessageBytes`, and in this go-smtp fork 0 means no limit and no `SIZE` advertised (**verified in source**, [go-smtp conn.go](https://github.com/ProtonMail/go-smtp/blob/2b3d50599865839dfccb6bf4805996fc3d476f29/conn.go#L270)).
