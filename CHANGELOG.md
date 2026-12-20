@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.1](https://github.com/dvalfrid/proton-mail-mcp/compare/v0.7.0...v0.7.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **deps:** build with Go 1.27.5 and golang.org/x/net 0.64.0 ([#225](https://github.com/dvalfrid/proton-mail-mcp/issues/225)) ([52df99e](https://github.com/dvalfrid/proton-mail-mcp/commit/52df99e314b68424e0022d2ed995ec695d38c81c))
+* **send:** encode non-ASCII header fields so Proton takes the draft ([#227](https://github.com/dvalfrid/proton-mail-mcp/issues/227)) ([6500fbd](https://github.com/dvalfrid/proton-mail-mcp/commit/6500fbd11b53be4995e5dc41bbd4b161694d386b))
+
 ## [0.7.0](https://github.com/dvalfrid/proton-mail-mcp/compare/v0.6.0...v0.7.0) (2026-11-25)
 
 
