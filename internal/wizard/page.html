@@ -462,7 +462,9 @@ function viewStatus() {
       (s.help ? `<div class="what"><a data-help="${esc(s.help)}" tabindex="0">Help with this</a></div>` : '');
     return `<div class="row"><span class="icon ${cls}">${ic}</span><div class="text"><div class="title">${esc(s.title || s.name)}</div><div class="sub">${esc(cap(s.detail))}</div>${what}</div></div>`;
   }).join('');
-  const cannot = fail?.name === 'SMTP' ? "Claude can read your mail and write drafts, but not send." : "Claude can't reach your mailbox until this works.";
+  // Without the owner's yes, or in no Claude app, Claude can't read either.
+  const reads = S.state?.consent?.answer !== 'no' && inClaude().length > 0;
+  const cannot = fail?.name === 'SMTP' ? (reads ? "Claude can read your mail and write drafts, but not send." : "Bridge works for reading mail, but not for sending.") : "Claude can't reach your mailbox until this works.";
   const open = S.detailsOpen ?? !!r.failed;
   const count = st => r.steps.filter(s => s.status === st).length;
   const failed = count('fail'), notes = count('advice');
