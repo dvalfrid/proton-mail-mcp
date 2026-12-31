@@ -70,8 +70,12 @@ func (s *IMAPServer) RefuseChanges(text string) {
 // Folders. It is stopped when the test ends.
 func NewIMAPServer(t testing.TB) *IMAPServer {
 	t.Helper()
+	return newIMAPServer(t, NewCert(t))
+}
 
-	cert := NewCert(t)
+func newIMAPServer(t testing.TB, cert *Cert) *IMAPServer {
+	t.Helper()
+
 	mem := imapmemserver.New()
 	user := imapmemserver.NewUser(User, Password)
 	for _, name := range Folders {

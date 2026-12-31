@@ -27,7 +27,13 @@ type Bridge struct {
 // greeting with Bridge's, and a minimal SMTP server.
 func NewBridge(t testing.TB) *Bridge {
 	t.Helper()
-	b := &Bridge{IMAPServer: NewIMAPServer(t)}
+	return NewBridgeWithCert(t, NewCert(t))
+}
+
+// NewBridgeWithCert is NewBridge with the given certificate on both ports.
+func NewBridgeWithCert(t testing.TB, cert *Cert) *Bridge {
+	t.Helper()
+	b := &Bridge{IMAPServer: newIMAPServer(t, cert)}
 	b.IMAPAddr = serve(t, func(c net.Conn) { greetingProxy(c, b.Addr()) })
 	b.SMTPAddr = serve(t, func(c net.Conn) { smtpStartTLS(c, b.cert.TLS) })
 	return b

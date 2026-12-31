@@ -22,7 +22,10 @@ type Cert struct {
 }
 
 // NewCert generates a certificate.
-func NewCert(t testing.TB) *Cert {
+func NewCert(t testing.TB) *Cert { return NewCertFor(t, "127.0.0.1") }
+
+// NewCertFor is NewCert with another common name.
+func NewCertFor(t testing.TB, commonName string) *Cert {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -33,7 +36,7 @@ func NewCert(t testing.TB) *Cert {
 		// The same subject as Bridge's own certificate.
 		Subject: pkix.Name{
 			Country: []string{"CH"}, Organization: []string{"Proton AG"},
-			OrganizationalUnit: []string{"Proton Mail"}, CommonName: "127.0.0.1",
+			OrganizationalUnit: []string{"Proton Mail"}, CommonName: commonName,
 		},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(24 * time.Hour),

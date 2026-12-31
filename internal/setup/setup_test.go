@@ -229,6 +229,36 @@ func TestSetupPinsWithoutAskingWhenOwnerIsVerified(t *testing.T) {
 	}
 }
 
+// Guardrail: pinning without asking needs both Proton's signed bridge.exe in
+// Program Files and a certificate like the ones Bridge makes, by either of
+// its names. One without the other isn't enough.
+func TestVerifiedNeedsOwnerAndCertificate(t *testing.T) {
+	t.Parallel()
+	installed := bridge.Owner{Path: filepath.Join("Proton AG", "Proton Mail Bridge", "bridge.exe"), Signed: true, Proton: true, ProtectedDir: true}
+	elsewhere := bridge.Owner{Path: filepath.Join("Temp", "bridge.exe"), Signed: true}
+	for _, tt := range []struct {
+		name  string
+		owner bridge.Owner
+		want  bool
+	}{
+		{"127.0.0.1", installed, true},
+		{"Proton Mail Bridge", installed, true},
+		{"localhost", installed, false},
+		{"Proton Mail Bridge", elsewhere, false},
+	} {
+		b := testutil.NewBridgeWithCert(t, testutil.NewCertFor(t, tt.name))
+		o := Options{Host: "127.0.0.1", IMAPPort: port(t, b.IMAPAddr), SMTPPort: port(t, b.SMTPAddr),
+			PortOwner: func(int) (bridge.Owner, error) { return tt.owner, nil }}
+		c, err := o.ReadCertificate(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Verified != tt.want {
+			t.Errorf("certificate for %q, program %s: Verified = %v", tt.name, tt.owner.Path, c.Verified)
+		}
+	}
+}
+
 // A signed program renamed bridge.exe outside Program Files is not trusted:
 // setup asks before pinning its certificate (issue #71).
 func TestSetupAsksForASignedImpostor(t *testing.T) {
