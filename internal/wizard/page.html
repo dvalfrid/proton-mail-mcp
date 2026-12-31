@@ -37,7 +37,9 @@ body { font-family: var(--font); font-size: var(--fs); color: var(--fg); backgro
 @media (prefers-reduced-motion: reduce) { .window { animation: none; } }
 .body { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 0; }
 .nav { background: var(--side); padding: 12px 8px; }
-.content { padding: 28px 36px; overflow: auto; min-height: 0; outline: none; }
+/* position: what is placed absolutely in the content, such as the switches' hidden
+   checkboxes, scrolls with it. Otherwise focusing one scrolls the whole page. */
+.content { position: relative; padding: 28px 36px; overflow: auto; min-height: 0; outline: none; }
 .win .content { background: var(--card); border-top-left-radius: 8px; border-left: 1px solid var(--card-border); border-top: 1px solid var(--card-border); }
 .footer { display: flex; gap: 8px; align-items: center; padding: 16px 24px; border-top: 1px solid var(--card-border); }
 .footer .spacer { flex: 1; }
