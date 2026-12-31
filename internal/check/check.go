@@ -43,6 +43,12 @@ type Step struct {
 	Detail string     // what was found
 	Hint   string     // how to fix it, for Fail and Advice
 	Help   help.Topic // the troubleshooting section, for Fail and Advice; Troubleshoot for none
+	// Fix is set when running setup again is the fix: what the Status page
+	// says next to its Set up again button, in place of Hint.
+	Fix string
+	// Suspect: something other than Bridge may be on the port. The Status
+	// page then warns first and doesn't push the button (issue #232).
+	Suspect bool
 }
 
 // setUpAgain is how to run setup, from the window or a terminal.
@@ -51,6 +57,7 @@ const setUpAgain = "run setup again (in the Proton Mail MCP window choose Set up
 // The steps' titles, by name.
 var titles = map[string]string{
 	"settings":              "Settings",
+	"access":                "Access for Claude",
 	"options":               "Options",
 	"Bridge reachable":      "Proton Mail Bridge is running",
 	"is Proton Mail Bridge": "It is Proton Mail Bridge",
@@ -71,11 +78,16 @@ type Input struct {
 	// HomeDir, ConfigDir and LocalAppData locate the Claude client configs;
 	// empty means the user's own.
 	HomeDir, ConfigDir, LocalAppData string
+	// PortOwner is bridge.PortOwner; tests replace it.
+	PortOwner func(port int) (bridge.Owner, error)
 }
 
 // Run performs the steps in order. It stops early when a later step can't
 // mean anything (no settings, Bridge not reachable).
 func Run(ctx context.Context, in Input) []Step {
+	if in.PortOwner == nil {
+		in.PortOwner = bridge.PortOwner
+	}
 	var steps []Step
 	add := func(s Step) {
 		s.Title = titles[s.Name]
@@ -84,7 +96,8 @@ func Run(ctx context.Context, in Input) []Step {
 
 	if in.LoadErr != nil {
 		add(Step{Name: "settings", Status: Fail, Detail: in.LoadErr.Error(), Help: help.NotSetUp,
-			Hint: setUpAgain + ", or fill in " + in.SettingsFile})
+			Hint: setUpAgain + ", or fill in " + in.SettingsFile,
+			Fix:  "The saved settings or password can't be used. Set up again to save them anew."})
 		return steps
 	}
 	cfg := in.Config
@@ -95,6 +108,11 @@ func Run(ctx context.Context, in Input) []Step {
 			lines = append(lines, o.Name+": "+o.Value+" ("+o.Origin+")")
 		}
 		add(Step{Name: "options", Status: OK, Detail: strings.Join(lines, "; ")})
+	}
+
+	if cfg.AccessOff {
+		add(Step{Name: "access", Status: Advice, Detail: "Claude has no access: you haven't agreed to it, or you have withdrawn it", Help: help.NoConsent,
+			Hint: "to give Claude access, " + setUpAgain})
 	}
 
 	imapAddr := cfg.IMAPAddr()
@@ -114,22 +132,19 @@ func Run(ctx context.Context, in Input) []Step {
 		return steps
 	}
 
-	pin, err := readPin(cfg.CertFile)
-	if err != nil {
-		add(Step{Name: "certificate", Status: Fail, Detail: err.Error(), Help: help.Certificate,
-			Hint: "pin Bridge's certificate again: " + setUpAgain})
-		return steps
-	}
+	pin, pinErr := readPin(cfg.CertFile)
 	served, err := bridge.IMAPCertificate(ctx, imapAddr, cfg.Host)
 	switch {
-	case err != nil:
+	case err != nil && pinErr == nil:
 		add(Step{Name: "certificate", Status: Fail, Detail: "could not read Bridge's certificate: " + err.Error(), Help: help.Certificate,
 			Hint: "restart Proton Mail Bridge, then check again"})
 		return steps
+	case pinErr != nil:
+		add(certificateStep(in, served, pinErr.Error(), "The saved certificate can't be read."))
+		return steps
 	case bridge.Fingerprint(served) != bridge.Fingerprint(pin):
-		add(Step{Name: "certificate", Status: Fail, Help: help.Certificate,
-			Detail: "Bridge presents " + bridge.Fingerprint(served) + ", but " + bridge.Fingerprint(pin) + " is pinned",
-			Hint:   "if Bridge was reset or reinstalled, " + setUpAgain + " to pin its new certificate; otherwise something else may be posing as Bridge"})
+		add(certificateStep(in, served, "Bridge presents "+bridge.Fingerprint(served)+", but "+bridge.Fingerprint(pin)+" is pinned",
+			"Bridge has a new certificate, usually after an update or reinstall."))
 		return steps
 	default:
 		add(Step{Name: "certificate", Status: OK, Detail: "matches the pinned certificate " + bridge.Fingerprint(pin)})
@@ -137,11 +152,39 @@ func Run(ctx context.Context, in Input) []Step {
 
 	add(loginStep(ctx, cfg, in.Logger))
 	add(smtpStep(ctx, cfg, pin))
-	if s, ok := ownerStep(cfg); ok {
+	if s, ok := ownerStep(in); ok {
 		add(s)
 	}
 	add(registrationStep(in.HomeDir, in.ConfigDir, in.LocalAppData))
 	return steps
+}
+
+// certificateStep is the failure when Bridge's certificate isn't the pinned
+// one, or the pin can't be read. Setting up again is the plain fix only when
+// the program on the port is Proton's signed Bridge with the kind of
+// certificate Bridge makes, as setup judges it. Otherwise something may be
+// posing as Bridge, and the warning comes first (issue #232). served is nil
+// when no certificate could be read.
+func certificateStep(in Input, served *x509.Certificate, detail, what string) Step {
+	s := Step{Name: "certificate", Status: Fail, Help: help.Certificate, Detail: detail}
+	owner, err := in.PortOwner(in.Config.IMAPPort)
+	if err == nil && owner.TrustedBridge() && served != nil && bridge.LooksLikeBridge(served) {
+		s.Detail += "; the port belongs to " + owner.Path + " (validly signed, in Program Files)"
+		s.Hint = what + " To approve it, " + setUpAgain
+		s.Fix = what + " Set up again to approve it."
+		return s
+	}
+	program := "which program holds the port is not known"
+	if err == nil && owner.Path != "" {
+		program = "the port belongs to " + owner.Path
+	}
+	s.Suspect = true
+	s.Detail += "; " + program
+	s.Hint = "Another program may be posing as Proton Mail Bridge: this check couldn't confirm that it is Bridge. " +
+		"Don't type your Bridge password until you know. If you have just updated or reinstalled Bridge yourself, " + setUpAgain
+	s.Fix = "Another program may be posing as Proton Mail Bridge. This check couldn't confirm that it is Bridge, so don't type your Bridge password until you know. " +
+		"If you have just updated or reinstalled Bridge yourself, you can set up again."
+	return s
 }
 
 func readPin(path string) (*x509.Certificate, error) {
@@ -171,8 +214,12 @@ func loginStep(ctx context.Context, cfg config.Config, logger *slog.Logger) Step
 	c := mail.New(mail.Options{Addr: cfg.IMAPAddr(), User: cfg.User, Password: cfg.Password, TLSConfig: tlsCfg, Timeout: bridge.Timeout, Logger: logger})
 	defer func() { _ = c.Close() }() // best effort
 	if err := c.Ping(ctx); err != nil {
-		return Step{Name: "login", Status: Fail, Detail: err.Error(), Help: help.LoginFailed,
+		s := Step{Name: "login", Status: Fail, Detail: err.Error(), Help: help.LoginFailed,
 			Hint: setUpAgain + " with the Bridge password from Bridge → your account → Mailbox details (not your Proton password); it changes if the account is removed and added again in Bridge"}
+		if errors.Is(err, mail.ErrLoginFailed) {
+			s.Fix = "Bridge didn't accept the saved password, usually because it changed when Bridge was reset. Set up again with the password Bridge shows now: open your account in Bridge and choose Mailbox details."
+		}
+		return s
 	}
 	return Step{Name: "login", Status: OK, Detail: "logged in as " + cfg.User}
 }
@@ -193,11 +240,11 @@ func smtpStep(ctx context.Context, cfg config.Config, pin *x509.Certificate) Ste
 
 // ownerStep is advice on Windows: which program owns the port, and whether
 // it is signed. Elsewhere there is no step.
-func ownerStep(cfg config.Config) (Step, bool) {
+func ownerStep(in Input) (Step, bool) {
 	if runtime.GOOS != "windows" {
 		return Step{}, false
 	}
-	o, err := bridge.PortOwner(cfg.IMAPPort)
+	o, err := in.PortOwner(in.Config.IMAPPort)
 	if err != nil {
 		return Step{Name: "port owner", Status: Advice, Detail: "could not tell which program owns the port: " + err.Error()}, true
 	}

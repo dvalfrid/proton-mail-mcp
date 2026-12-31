@@ -23,6 +23,7 @@ type fakeClient struct {
 	name       string
 	registered bool
 	got        string
+	stuck      bool // its config can't be changed
 }
 
 func (c *fakeClient) Name() string  { return c.name }
@@ -36,8 +37,17 @@ func (c *fakeClient) Registration() (string, bool) {
 	}
 	return "", false
 }
-func (c *fakeClient) Register(exe string) error     { c.got = exe; return nil }
-func (*fakeClient) Unregister(string) (bool, error) { return false, nil }
+func (c *fakeClient) Register(exe string) error { c.got = exe; return nil }
+func (c *fakeClient) Unregister(exe string) (bool, error) {
+	if c.stuck {
+		return false, errors.New("the config is locked")
+	}
+	if c.got != exe {
+		return false, nil
+	}
+	c.got = ""
+	return true, nil
+}
 
 type fixture struct {
 	b      *Backend
@@ -152,7 +162,7 @@ func TestWizardHappyPath(t *testing.T) {
 	}
 
 	var reg []RegisterResult
-	if err := f.call(t, "register", map[string]any{"names": []string{"Fake Claude", "Not installed"}}, &reg); err != nil {
+	if err := f.call(t, "register", map[string]any{"names": []string{"Fake Claude", "Not installed"}, "agree": true}, &reg); err != nil {
 		t.Fatal(err)
 	}
 	if len(reg) != 1 || !reg[0].OK || f.client.got != "/opt/proton-mail-mcp" {
@@ -224,7 +234,7 @@ func TestWizardEnforcesOrder(t *testing.T) {
 	if r.OK {
 		t.Error("signed in before Bridge was found")
 	}
-	if err := f.call(t, "register", map[string]any{"names": []string{"Fake Claude"}}, nil); err == nil {
+	if err := f.call(t, "register", map[string]any{"names": []string{"Fake Claude"}, "agree": true}, nil); err == nil {
 		t.Error("registered before setup was saved")
 	}
 
@@ -233,7 +243,7 @@ func TestWizardEnforcesOrder(t *testing.T) {
 	if r.OK || r.Error == "" || strings.Contains(r.Error, "wrong-pw-5d1a") {
 		t.Errorf("wrong password: %+v", r)
 	}
-	if err := f.call(t, "register", map[string]any{"names": []string{"Fake Claude"}}, nil); err == nil {
+	if err := f.call(t, "register", map[string]any{"names": []string{"Fake Claude"}, "agree": true}, nil); err == nil {
 		t.Error("registered after a failed sign-in")
 	}
 	f.nothingWritten(t)
@@ -319,7 +329,7 @@ func TestWizardSignsInWithSavedPassword(t *testing.T) {
 	if err := f.call(t, "signIn", savedSignIn{testutil.User, true}, &r); err != nil || !r.OK {
 		t.Fatalf("sign-in with the saved password = %+v, %v", r, err)
 	}
-	if err := f.call(t, "register", map[string]any{"names": []string{"Fake Claude"}}, nil); err != nil {
+	if err := f.call(t, "register", map[string]any{"names": []string{"Fake Claude"}, "agree": true}, nil); err != nil {
 		t.Errorf("register after a saved-password sign-in: %v", err)
 	}
 	for _, c := range f.calls {
@@ -398,7 +408,7 @@ func TestWizardSwitchesAnotherCopy(t *testing.T) {
 		t.Fatalf("signIn = %+v, %v", r, err)
 	}
 	var reg []RegisterResult
-	if err := f.call(t, "register", map[string]any{"names": []string{"Fake Claude"}}, &reg); err != nil {
+	if err := f.call(t, "register", map[string]any{"names": []string{"Fake Claude"}, "agree": true}, &reg); err != nil {
 		t.Fatal(err)
 	}
 	if len(reg) != 1 || !reg[0].OK || f.client.got != "/opt/proton-mail-mcp" {

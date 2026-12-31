@@ -90,7 +90,11 @@ func runSettings(args []string) int {
 	if err == nil {
 		var exe string
 		if exe, err = os.Executable(); err == nil {
-			err = setup.SettingsCommand{Dir: dir, EnvFile: check.EnvFile(exe), In: os.Stdin, Out: os.Stderr}.Run(args)
+			registered := exe // as setup registers it
+			if p, err := filepath.EvalSymlinks(exe); err == nil {
+				registered = p
+			}
+			err = setup.SettingsCommand{Dir: dir, EnvFile: check.EnvFile(exe), In: os.Stdin, Out: os.Stderr, Exe: registered, Clients: setup.DefaultClients()}.Run(args)
 		}
 	}
 	if err != nil {
@@ -152,9 +156,17 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	err := server.New(version, mailClient, folders, images,
+	srv := server.New(version, mailClient, folders, images,
 		updates, // only proton_mail_mcp_update uses it, and only when the owner asks (STANDARDS.md#update-check)
-		sender, settings...).Run(ctx, &mcp.StdioTransport{})
+		sender, settings...)
+	srv.AddReceivingMiddleware(server.RequireConsent(func() error {
+		dir, err := config.Dir()
+		if err != nil {
+			return err
+		}
+		return config.CheckConsent(dir)
+	}))
+	err := srv.Run(ctx, &mcp.StdioTransport{})
 	if errors.Is(err, context.Canceled) {
 		return nil
 	}

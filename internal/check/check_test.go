@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dvalfrid/proton-mail-mcp/internal/bridge"
 	"github.com/dvalfrid/proton-mail-mcp/internal/config"
 	"github.com/dvalfrid/proton-mail-mcp/internal/help"
 	"github.com/dvalfrid/proton-mail-mcp/internal/testutil"
@@ -95,7 +96,7 @@ func TestFailures(t *testing.T) {
 		}, "is Proton Mail Bridge", "another program"},
 		{"certificate changed", func(t *testing.T, _ *testutil.Bridge, in *Input) {
 			in.Config.CertFile = testutil.NewIMAPServer(t).CertFile(t) // another server's certificate
-		}, "certificate", "reset or reinstalled"},
+		}, "certificate", "posing as Proton Mail Bridge"},
 		{"wrong password", func(_ *testing.T, _ *testutil.Bridge, in *Input) {
 			in.Config.Password = "not-the-password"
 		}, "login", "Bridge password"},
@@ -211,5 +212,54 @@ func TestPrintLinksHelpOnFailure(t *testing.T) {
 	Print(&out, []Step{{Name: "login", Status: OK, Detail: "fine"}})
 	if strings.Contains(out.String(), "More help") {
 		t.Errorf("help link after a pass:\n%s", out.String())
+	}
+}
+
+// A changed certificate is offered setup as the plain fix only when the port
+// belongs to Proton's signed Bridge; otherwise the warning comes first
+// (issue #232). A wrong password is always offered it.
+func TestSetUpAgainAsTheFix(t *testing.T) {
+	t.Parallel()
+	trusted := bridge.Owner{Path: filepath.Join("Proton AG", "Proton Mail Bridge", "bridge.exe"), Signed: true, ProtectedDir: true}
+	tests := []struct {
+		name    string
+		owner   bridge.Owner
+		err     error
+		suspect bool
+	}{
+		{"signed Bridge", trusted, nil, false},
+		{"signed, but outside Program Files", bridge.Owner{Path: filepath.Join("Temp", "bridge.exe"), Signed: true}, nil, true},
+		{"unsigned", bridge.Owner{Path: trusted.Path, ProtectedDir: true}, nil, true},
+		{"unknown owner", bridge.Owner{}, errors.New("not on this system"), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, in := setup(t)
+			in.PortOwner = func(int) (bridge.Owner, error) { return tt.owner, tt.err }
+			good := in.Config.CertFile
+			for _, pin := range []string{testutil.NewIMAPServer(t).CertFile(t), filepath.Join(t.TempDir(), "missing.pem")} {
+				in.Config.CertFile = pin
+				s := find(t, Run(context.Background(), in), "certificate")
+				if s.Status != Fail || s.Suspect != tt.suspect || s.Fix == "" || strings.HasPrefix(s.Fix, "Another program may be posing") != tt.suspect {
+					t.Errorf("certificate = %+v, want suspect %v", s, tt.suspect)
+				}
+			}
+			in.Config.CertFile, in.Config.Password = good, "not-the-password"
+			if s := find(t, Run(context.Background(), in), "login"); s.Fix == "" || s.Suspect {
+				t.Errorf("login = %+v", s)
+			}
+		})
+	}
+}
+
+// Without consent the check says so, as advice: the connection isn't broken.
+func TestAccessOff(t *testing.T) {
+	t.Parallel()
+	_, in := setup(t)
+	in.Config.AccessOff = true
+	steps := Run(context.Background(), in)
+	if s := find(t, steps, "access"); s.Status != Advice || s.Hint == "" || s.Help != help.NoConsent || Failed(steps) {
+		t.Errorf("access = %+v, failed %v", s, Failed(steps))
 	}
 }

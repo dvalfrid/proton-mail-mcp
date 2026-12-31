@@ -107,6 +107,21 @@ func Run(ctx context.Context, o Options) error {
 
 	say("")
 	say("Claude")
+	agreed, err := o.askConsent(say)
+	if err != nil {
+		return err
+	}
+	if !agreed {
+		removed, err := o.Withdraw()
+		if err != nil {
+			return err
+		}
+		if len(removed) > 0 {
+			say("✓ Removed from %s", strings.Join(removed, " and "))
+		}
+		say("Claude has no access to your mail. Run setup again if you change your mind.")
+		return nil
+	}
 	o.register(say)
 	say("")
 	say("Done. Run `proton-mail-mcp check` at any time to test the connection.")

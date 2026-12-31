@@ -293,7 +293,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 20px; }
         <li><button role="tab" aria-selected="true" data-shot="wizard-welcome"><span class="n">1</span><span class="t">Welcome</span><span class="d">What setup does, and what you need.</span></button></li>
         <li><button role="tab" aria-selected="false" data-shot="wizard-bridge"><span class="n">2</span><span class="t">Find Bridge</span><span class="d">Checks that the program on the port is Proton's signed Bridge, then pins its certificate.</span></button></li>
         <li><button role="tab" aria-selected="false" data-shot="wizard-account"><span class="n">3</span><span class="t">Sign in</span><span class="d">The Bridge password, typed by you and kept in Windows Credential Manager.</span></button></li>
-        <li><button role="tab" aria-selected="false" data-shot="wizard-claude"><span class="n">4</span><span class="t">Add to Claude</span><span class="d">Claude Desktop, Claude Code, or both.</span></button></li>
+        <li><button role="tab" aria-selected="false" data-shot="wizard-claude"><span class="n">4</span><span class="t">Add to Claude</span><span class="d">Says where your mail goes and asks for your yes. Then Claude Desktop, Claude Code, or both.</span></button></li>
         <li><button role="tab" aria-selected="false" data-shot="wizard-done"><span class="n">5</span><span class="t">Done</span><span class="d">Restart Claude and ask it about your mail.</span></button></li>
       </ol>
       <figure class="window" style="margin:0">
@@ -314,7 +314,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 20px; }
     <div class="tour">
       <ol class="steps" role="tablist" aria-label="The window's pages" data-pic="app-shot">
         <li><button role="tab" aria-selected="true" data-shot="app-status"><span class="n">1</span><span class="t">Status</span><span class="d">Checks every link from Claude to your mailbox, and says what to do if one fails.</span></button></li>
-        <li><button role="tab" aria-selected="false" data-shot="app-settings"><span class="n">2</span><span class="t">Settings</span><span class="d">Switches for sending and for images from the internet, the change limit, and your folders. Saved at once.</span></button></li>
+        <li><button role="tab" aria-selected="false" data-shot="app-settings"><span class="n">2</span><span class="t">Settings</span><span class="d">Your answer to where your mail goes, and how to withdraw it. Switches for sending and for images from the internet, the change limit, and your folders. Saved at once.</span></button></li>
         <li><button role="tab" aria-selected="false" data-shot="app-about"><span class="n">3</span><span class="t">About</span><span class="d">The version, a check for updates when you click it, and what Claude can do.</span></button></li>
       </ol>
       <figure class="window" style="margin:0">
@@ -400,7 +400,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 20px; }
 'use strict';
 // The tours: each shows the screenshot of the chosen tab.
 const alts = { 'wizard-welcome': 'Setup wizard, step 1: Welcome.', 'wizard-bridge': "Setup wizard, step 2: Bridge answers, it is Proton's own Bridge, certificate pinned.",
-  'wizard-account': 'Setup wizard, step 3: Bridge username and password.', 'wizard-claude': 'Setup wizard, step 4: add to Claude Desktop and Claude Code.',
+  'wizard-account': 'Setup wizard, step 3: Bridge username and password.', 'wizard-claude': 'Setup wizard, step 4: what Claude reads is sent to Anthropic, a box to agree, and Claude Desktop and Claude Code to choose.',
   'wizard-done': "Setup wizard, step 5: You're all set.",
   'app-status': "Proton Mail MCP's Status page: Everything works, with the checks folded under Details.",
   'app-settings': "Proton Mail MCP's Settings page: switches for sending and images, the change limit, and the folders.",

@@ -21,6 +21,8 @@ type SettingsCommand struct {
 	EnvFile string    // the .env the server reads
 	In      io.Reader // the owner's answer when sending is switched on
 	Out     io.Writer
+	Exe     string   // this program, to remove it from Clients when consent is withdrawn
+	Clients []Client // where it may be registered
 }
 
 // option is one option by its config.json name.
@@ -48,7 +50,7 @@ func colorList() string {
 }
 
 // errUsage is a command the settings command doesn't know.
-var errUsage = errors.New("usage: proton-mail-mcp settings [set <option> <value>], or settings set label_color <label> <color>")
+var errUsage = errors.New("usage: proton-mail-mcp settings [set <option> <value>], or settings set label_color <label> <color>, or settings set consent no")
 
 // Run shows the options (no args) or changes one ("set", name, value).
 func (c SettingsCommand) Run(args []string) error {
@@ -71,6 +73,9 @@ func (c SettingsCommand) Run(args []string) error {
 			return c.setLabelColor(file, dotenv, saved, a[2], a[3])
 		}
 	case 3: // set <option> <value>
+		if a := [3]string(args); a[0] == "set" && a[1] == "consent" {
+			return c.setConsent(a[2])
+		}
 		if a := [3]string(args); a[0] == "set" && a[1] != "label_color" {
 			return c.set(file, dotenv, saved, a[1], a[2])
 		}
@@ -95,10 +100,47 @@ func (c SettingsCommand) show(dotenv map[string]string, saved config.Settings) {
 		}
 		_, _ = fmt.Fprintf(c.Out, "%-20s %s  (%s)\n", o.name, value, origin) // a failed write to the terminal can't be reported
 	}
+	_, _ = fmt.Fprintf(c.Out, "%-20s %s\n", "consent", consentLine(saved))
 	_, _ = fmt.Fprintln(c.Out, "\nChange one with: proton-mail-mcp settings set <option> <value>")
 	for _, o := range settingsOptions {
 		_, _ = fmt.Fprintf(c.Out, "  %-20s %s\n", o.name, o.about)
 	}
+	_, _ = fmt.Fprintf(c.Out, "  %-20s %s\n", "consent", "no: withdraw it. Claude loses access at once, and this program is removed from Claude")
+}
+
+// consentLine is the owner's answer to setup's question (issue #234).
+func consentLine(s config.Settings) string {
+	switch {
+	case s.Consent == nil:
+		return "not asked yet: Claude can read your mail, and what it reads is sent to its AI provider. Run setup to answer"
+	case !s.Consent.Given:
+		return "no: Claude has no access. Run setup to give it"
+	}
+	return "yes, given " + s.Consent.Date + ": Claude can read your mail, and what it reads is sent to its AI provider"
+}
+
+// setConsent withdraws the consent. Giving it is setup's: it says first
+// what the owner agrees to.
+func (c SettingsCommand) setConsent(value string) error {
+	on, err := parseOnOff(value)
+	if err != nil {
+		return fmt.Errorf("%q: use no to withdraw; run proton-mail-mcp setup to agree", value)
+	}
+	if on {
+		return errors.New("run proton-mail-mcp setup to agree: it says what you agree to")
+	}
+	o := Options{Dir: c.Dir, Exe: c.Exe, Clients: c.Clients}
+	removed, err := o.Withdraw()
+	if err != nil {
+		return err
+	}
+	from := ""
+	if len(removed) > 0 {
+		from = " Removed from " + strings.Join(removed, " and ") + "."
+	}
+	_, _ = fmt.Fprintf(c.Out, "Withdrawn: Claude has no access to your mail any more.%s\n"+
+		"What Claude has already read stays with its AI provider: delete those conversations there. Your settings and Bridge password stay on this computer.\n", from) // a failed write to the terminal can't be reported
+	return nil
 }
 
 func (c SettingsCommand) set(file string, dotenv map[string]string, saved config.Settings, name, value string) error {

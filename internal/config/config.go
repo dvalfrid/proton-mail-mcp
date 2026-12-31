@@ -88,6 +88,9 @@ type Config struct {
 	// Options are the owner's options with where each came from, filled in
 	// by the caller that knows the files (Options); nil from Load.
 	Options []Option
+	// AccessOff: the owner hasn't agreed to let Claude in (Settings.AccessOff),
+	// filled in by check.Load for the check; the server asks CheckConsent.
+	AccessOff bool
 }
 
 // IMAPAddr returns host:port for IMAP.

@@ -123,7 +123,7 @@ func newFixture(t *testing.T, ask *script) *fixture {
 
 func TestSetupHappyPath(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, &script{confirms: []bool{true, true}, lines: []string{testutil.User}, secrets: []string{testutil.Password}})
+	f := newFixture(t, &script{confirms: []bool{true, true}, lines: []string{testutil.User, "yes"}, secrets: []string{testutil.Password}})
 	if err := Run(context.Background(), f.o); err != nil {
 		t.Fatalf("%v\n%s", err, f.out)
 	}
@@ -160,7 +160,7 @@ func TestSetupHappyPath(t *testing.T) {
 // Running setup again keeps the owner's options in config.json (issue #158).
 func TestSetupKeepsTheOptions(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, &script{confirms: []bool{true, true}, lines: []string{testutil.User}, secrets: []string{testutil.Password}})
+	f := newFixture(t, &script{confirms: []bool{true, true}, lines: []string{testutil.User, "yes"}, secrets: []string{testutil.Password}})
 	on := true
 	if err := config.WriteSettings(config.SettingsFile(f.o.Dir), config.Settings{User: "old@example.com", AllowRemoteImages: &on, MaxChanges: 7}); err != nil {
 		t.Fatal(err)
@@ -178,7 +178,7 @@ func TestSetupKeepsTheOptions(t *testing.T) {
 // settings file.
 func TestSetupNeverShowsOrFilesThePassword(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, &script{confirms: []bool{true, false}, lines: []string{testutil.User}, secrets: []string{"wrong-pw-5d1a", testutil.Password}})
+	f := newFixture(t, &script{confirms: []bool{true, false}, lines: []string{testutil.User, "yes"}, secrets: []string{"wrong-pw-5d1a", testutil.Password}})
 	if err := Run(context.Background(), f.o); err != nil {
 		t.Fatalf("%v\n%s", err, f.out)
 	}
@@ -212,7 +212,7 @@ func TestSetupNeverShowsOrFilesThePassword(t *testing.T) {
 // certificate is pinned without asking.
 func TestSetupPinsWithoutAskingWhenOwnerIsVerified(t *testing.T) {
 	t.Parallel()
-	ask := &script{confirms: []bool{true}, lines: []string{testutil.User}, secrets: []string{testutil.Password}}
+	ask := &script{confirms: []bool{true}, lines: []string{testutil.User, "yes"}, secrets: []string{testutil.Password}}
 	f := newFixture(t, ask)
 	f.o.PortOwner = func(int) (bridge.Owner, error) {
 		// filepath.Join, so the path splits on this OS's separator: the real
@@ -302,7 +302,7 @@ func TestSetupAsksForAnotherPort(t *testing.T) {
 	}
 	f.o.IMAPPort = port(t, ln.Addr().String())
 	_ = ln.Close()
-	f.o.Prompt = &script{lines: []string{strconv.Itoa(real), testutil.User}, confirms: []bool{true, false}, secrets: []string{testutil.Password}}
+	f.o.Prompt = &script{lines: []string{strconv.Itoa(real), testutil.User, "yes"}, confirms: []bool{true, false}, secrets: []string{testutil.Password}}
 	if err := Run(context.Background(), f.o); err != nil {
 		t.Fatalf("%v\n%s", err, f.out)
 	}
@@ -372,7 +372,7 @@ func (failingStore) Set(string, string) error   { return errors.New("the keychai
 // MCP client's config, which must not hold the password (issue #74).
 func TestSetupAdviceWhenTheStoreFails(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, &script{confirms: []bool{true}, lines: []string{testutil.User}, secrets: []string{testutil.Password}})
+	f := newFixture(t, &script{confirms: []bool{true}, lines: []string{testutil.User, "yes"}, secrets: []string{testutil.Password}})
 	f.o.Store = failingStore{}
 	if err := Run(context.Background(), f.o); err == nil {
 		t.Fatal("setup succeeded without storing the password")
@@ -387,7 +387,7 @@ func TestSetupAdviceWhenTheStoreFails(t *testing.T) {
 // this one; one that starts this copy is left alone (issue #103).
 func TestSetupSwitchesAnotherCopy(t *testing.T) {
 	t.Parallel()
-	ask := &script{confirms: []bool{true, true}, lines: []string{testutil.User}, secrets: []string{testutil.Password}}
+	ask := &script{confirms: []bool{true, true}, lines: []string{testutil.User, "yes"}, secrets: []string{testutil.Password}}
 	f := newFixture(t, ask)
 	f.client.registered = true // starts /elsewhere/proton-mail-mcp
 	if err := Run(context.Background(), f.o); err != nil {
@@ -401,7 +401,7 @@ func TestSetupSwitchesAnotherCopy(t *testing.T) {
 	}
 
 	// Run again: it starts this copy now, so nothing is asked.
-	ask2 := &script{confirms: []bool{true}, lines: []string{testutil.User}, secrets: []string{testutil.Password}}
+	ask2 := &script{confirms: []bool{true}, lines: []string{testutil.User, "yes"}, secrets: []string{testutil.Password}}
 	f.o.Prompt = ask2
 	if err := Run(context.Background(), f.o); err != nil {
 		t.Fatalf("%v\n%s", err, f.out)

@@ -41,6 +41,7 @@ func Load(envFile, dir string, get func(user string) (string, error)) (config.Co
 		return config.Config{}, where, fmt.Errorf("%w (%s, or see %s)", err, setUpAgain, where)
 	}
 	cfg.Options = config.Options(cfg, dotenv, saved)
+	cfg.AccessOff = saved.AccessOff()
 	return cfg, where, nil
 }
 

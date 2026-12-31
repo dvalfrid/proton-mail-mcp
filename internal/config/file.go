@@ -34,13 +34,18 @@ type Settings struct {
 	// UpdateChannel is "test" for release candidates (issue #213); empty
 	// is the stable channel.
 	UpdateChannel string `json:"update_channel,omitempty"`
+
+	// Consent is the owner's answer to where the mail Claude reads goes
+	// (issue #234). Nil in settings from before setup asked.
+	Consent *Consent `json:"claude_consent,omitempty"`
 }
 
-// KeepOptions returns s with the owner's options from prev, so running
-// setup again keeps them.
+// KeepOptions returns s with the owner's options and consent from prev, so
+// running setup again keeps them.
 func (s Settings) KeepOptions(prev Settings) Settings {
 	s.AllowRemoteImages, s.AttachmentDir, s.OutboxDir, s.MaxChanges = prev.AllowRemoteImages, prev.AttachmentDir, prev.OutboxDir, prev.MaxChanges
 	s.AllowSend, s.LabelColors, s.UpdateChannel = prev.AllowSend, prev.LabelColors, prev.UpdateChannel
+	s.Consent = prev.Consent
 	return s
 }
 

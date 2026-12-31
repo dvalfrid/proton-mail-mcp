@@ -79,8 +79,8 @@ The tools that change messages take a folder, 1 to 50 `uids` from that folder an
 
 **On Windows** there is also a graphical setup: `proton-mail-mcp-setup.exe`, next to `proton-mail-mcp.exe` in the Windows download (the installer's *Proton Mail MCP* in the Start menu). Start it (double-click) and it does the steps below in a window that follows Windows 11's design (Fluent), light or dark: no terminal needed. Once set up, the same window is where you look after it, with three pages in its side menu:
 
-- **Status** runs the same check as `proton-mail-mcp check` (the same code, on the settings loaded the same way). When all is well it says *Everything works*, with the checks folded under *Details*. When a check fails, it names the problem, says what to do, links to its section of the troubleshooting guide, and opens the details. *Check again* runs it again, for example after starting Bridge. *Used by* lists the Claude apps that start it.
-- **Settings** changes the options (see [Options in config.json](#options-in-configjson)) with switches that are saved at once. Switching sending on asks you to confirm first.
+- **Status** runs the same check as `proton-mail-mcp check` (the same code, on the settings loaded the same way). When all is well it says *Everything works*, with the checks folded under *Details*. When a check fails, it names the problem, says what to do, links to its section of the troubleshooting guide, and opens the details. When setting up again is the fix, as when Bridge has a new certificate or password, a *Set up again* button is next to the message; if the program on Bridge's port can't be confirmed to be Bridge, a warning comes first instead. *Check again* runs it again, for example after starting Bridge. *Used by* lists the Claude apps that start it.
+- **Settings** shows your answer to [where your mail goes](#where-your-mail-goes), with *Withdraw…*, and changes the options (see [Options in config.json](#options-in-configjson)) with switches that are saved at once. Switching sending on asks you to confirm first.
 - **About** shows the version and what Claude can do. *Check for updates* asks GitHub whether a newer version exists, only when you click, and links to its release page; nothing is downloaded. *All tools, setup again, and technical details* opens every tool by group (as Claude's `about` lists them) and the path of the program Claude starts.
 
 It opens on Status when a check fails, otherwise on Settings. *Set up again* (on Status, and under About's details) runs the setup steps again, after a Bridge reset or a new Bridge password. It needs Microsoft Edge WebView2, which Windows 11 has; without it, it opens the terminal setup instead. macOS and Linux get it later ([#91](https://github.com/dvalfrid/proton-mail-mcp/issues/91)).
@@ -97,10 +97,21 @@ It works the same on Windows, macOS and Linux:
 2. **Pins Bridge's certificate.** It reads the certificate over STARTTLS, without trusting it, and shows its fingerprint. On Windows it pins straight away when the port belongs to Proton's validly signed `bridge.exe`; otherwise it asks you to confirm that Bridge is running. No export is needed.
 3. **Asks for the Bridge username and Bridge password** (Bridge → your account → Mailbox details; this is not your Proton password). The password is typed in the terminal, hidden, and never passes through Claude.
 4. **Tests the login**, then saves: the password in the OS credential store (Windows Credential Manager, macOS Keychain, Linux Secret Service), and the other settings plus the pinned certificate in your config directory (`%APPDATA%\proton-mail-mcp`, `~/Library/Application Support/proton-mail-mcp`, or `~/.config/proton-mail-mcp`), readable only by you.
-5. **Offers to register the server** in Claude Code (`claude mcp add --scope user`) and Claude Desktop. It merges into Claude Desktop's config with a backup, and never puts the password there.
-6. **Runs `check`.**
+5. **Asks whether Claude may read your mail**, after saying where it goes (see [below](#where-your-mail-goes)). Nothing is chosen for you, and without a yes it isn't added to Claude.
+6. **Offers to register the server** in Claude Code (`claude mcp add --scope user`) and Claude Desktop. It merges into Claude Desktop's config with a backup, and never puts the password there.
+7. **Runs `check`.**
 
 Bridge on another port: `proton-mail-mcp setup -imap-port 1144 -smtp-port 1026`. Nothing is saved unless the login works. Run setup again after you reset or reinstall Bridge.
+
+### Where your mail goes
+
+What Claude reads in your mailbox is sent to Anthropic, the company behind Claude, or to another AI provider if you connect one. Setup says so, links to the [privacy policy](PRIVACY.md) and asks for your yes. Until then every tool that touches the mailbox is refused, also if you add the server to Claude by hand.
+
+- **Withdraw** at any time: *Proton Mail MCP → Settings → Withdraw…*, or `proton-mail-mcp settings set consent no`. It takes effect at once, also in a Claude that is running, and removes the program from Claude. What Claude has already read stays with the provider: delete those conversations there. Uninstalling also removes it from Claude.
+- **Set up with a version that didn't ask (0.7 and earlier)?** Nothing stops working. The window tells you and asks for an answer the next time you open it.
+- **Without a terminal or window**, such as a silent install, there is no way to say yes for someone else: setup stops, and nothing is added to Claude. Settings only from `.env` or the environment, without setup, are not asked about.
+
+The answer is kept in `config.json` (`claude_consent`), with its date and the policy's.
 
 ### Settings by hand
 
