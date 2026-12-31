@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.8.0](https://github.com/dvalfrid/proton-mail-mcp/compare/v0.7.0...v0.8.0) (2026-12-31)
+
+
+### Features
+
+* **setup:** ask before Claude gets access to the mailbox, and offer the fix where it fails ([#235](https://github.com/dvalfrid/proton-mail-mcp/issues/235)) ([a0b2df5](https://github.com/dvalfrid/proton-mail-mcp/commit/a0b2df50883ad2d41a3e9b03b120bdada96c0cb9))
+
+
+### Bug Fixes
+
+* **check:** recognise the certificate Bridge 3.27.3 makes, and say what is wrong ([#242](https://github.com/dvalfrid/proton-mail-mcp/issues/242)) ([aff17b7](https://github.com/dvalfrid/proton-mail-mcp/commit/aff17b7a8861402cbf89d73095b783cdb3624eaa))
+* **deps:** build with Go 1.27.5 and golang.org/x/net 0.64.0 ([#225](https://github.com/dvalfrid/proton-mail-mcp/issues/225)) ([52df99e](https://github.com/dvalfrid/proton-mail-mcp/commit/52df99e314b68424e0022d2ed995ec695d38c81c))
+* **imap:** update and trash drafts again ([#239](https://github.com/dvalfrid/proton-mail-mcp/issues/239)) ([9ed2d58](https://github.com/dvalfrid/proton-mail-mcp/commit/9ed2d584527aa989f93cfbf720869e601e5acf69))
+* **send:** encode non-ASCII header fields so Proton takes the draft ([#227](https://github.com/dvalfrid/proton-mail-mcp/issues/227)) ([6500fbd](https://github.com/dvalfrid/proton-mail-mcp/commit/6500fbd11b53be4995e5dc41bbd4b161694d386b))
+* **setup:** keep the menu in place when a switch far down on Settings is used ([#237](https://github.com/dvalfrid/proton-mail-mcp/issues/237)) ([1243734](https://github.com/dvalfrid/proton-mail-mcp/commit/1243734d9cd88139ebe6d80cabae0e3ed4106a68))
+* **setup:** say when no Claude app has the program, and add it from Status ([#244](https://github.com/dvalfrid/proton-mail-mcp/issues/244)) ([ee72780](https://github.com/dvalfrid/proton-mail-mcp/commit/ee72780c027a690e13fc171a82a2825a7288111e))
+
 ## [0.7.0](https://github.com/dvalfrid/proton-mail-mcp/compare/v0.6.0...v0.7.0) (2026-11-25)
 
 
