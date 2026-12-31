@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dvalfrid/proton-mail-mcp/internal/config"
 	"github.com/dvalfrid/proton-mail-mcp/internal/testutil"
@@ -99,6 +100,79 @@ func TestSetupAsksWhenTheStoreFails(t *testing.T) {
 				t.Errorf("the server's check: %v", checkErr)
 			}
 		})
+	}
+}
+
+// holdLock takes the settings' lock, as another program would, and returns
+// the release.
+func holdLock(t *testing.T, o *Options) (release func()) {
+	t.Helper()
+	unlock, err := config.LockSettings(config.SettingsFile(o.Dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(unlock)
+	return unlock
+}
+
+// The answer is saved under the lock, reading the file only once it has it:
+// an option another program saves meanwhile is kept, and so is the answer.
+func TestSaveConsentWaitsForTheLock(t *testing.T) {
+	t.Parallel()
+	for name, save := range map[string]func(*Options) error{
+		"yes": func(o *Options) error { return o.SaveConsent(true) },
+		"no":  func(o *Options) error { _, err := o.Withdraw(); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := &Options{Dir: t.TempDir()}
+			file := config.SettingsFile(o.Dir)
+			if err := config.WriteSettings(file, config.Settings{User: testutil.User}); err != nil {
+				t.Fatal(err)
+			}
+			release := holdLock(t, o)
+			done := make(chan error, 1)
+			go func() { done <- save(o) }()
+			select {
+			case err := <-done:
+				t.Fatalf("saved without waiting for the lock: %v", err)
+			case <-time.After(100 * time.Millisecond):
+			}
+			if err := config.WriteSettings(file, config.Settings{User: testutil.User, MaxChanges: 7}); err != nil {
+				t.Fatal(err)
+			}
+			release()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if s, err := config.ReadSettings(file); err != nil || s.Consent == nil || s.Consent.Given != (name == "yes") || s.MaxChanges != 7 {
+				t.Errorf("settings = %+v, %v", s, err)
+			}
+		})
+	}
+}
+
+// A program that hangs with the lock stops a yes, with an error, but not a
+// withdrawal: that is saved, and the owner is told to look again.
+func TestWithdrawWhenTheLockIsStuck(t *testing.T) {
+	t.Parallel()
+	client := &fakeClient{available: true, got: "/opt/proton-mail-mcp"}
+	o := &Options{Dir: t.TempDir(), Exe: client.got, Clients: []Client{client}}
+	if err := config.WriteSettings(config.SettingsFile(o.Dir), config.Settings{User: testutil.User}); err != nil {
+		t.Fatal(err)
+	}
+	holdLock(t, o)
+	yes, no := make(chan error, 1), make(chan error, 1)
+	go func() { yes <- o.SaveConsent(true) }()
+	if err := <-yes; !errors.Is(err, config.ErrLockBusy) {
+		t.Errorf("yes: err = %v, want ErrLockBusy", err)
+	}
+	go func() { _, err := o.Withdraw(); no <- err }()
+	if err := <-no; !errors.Is(err, config.ErrLockBusy) || !strings.Contains(err.Error(), "your no is saved") {
+		t.Errorf("no: err = %v", err)
+	}
+	if err := config.CheckConsent(o.Dir); !errors.Is(err, config.ErrNoConsent) || client.got != "" {
+		t.Errorf("Claude still has access: %v, registered %q", err, client.got)
 	}
 }
 

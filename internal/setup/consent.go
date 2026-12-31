@@ -22,12 +22,16 @@ const PrivacyURL = "https://github.com/dvalfrid/proton-mail-mcp/blob/main/PRIVAC
 // SaveConsent records the owner's answer in the settings file, changing
 // nothing else in it.
 func (o *Options) SaveConsent(given bool) error {
-	file := config.SettingsFile(o.Dir)
-	unlock, err := config.LockSettings(file)
+	unlock, err := config.LockSettings(config.SettingsFile(o.Dir))
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	return o.writeConsent(given)
+}
+
+func (o *Options) writeConsent(given bool) error {
+	file := config.SettingsFile(o.Dir)
 	s, err := config.ReadSettings(file)
 	if err != nil {
 		return err
@@ -40,12 +44,25 @@ func (o *Options) SaveConsent(given bool) error {
 // now on, and is removed from the clients that start this copy. It returns
 // the clients it was removed from. The refusal is saved first, so it holds
 // even if a client's configuration can't be changed.
+//
+// It doesn't depend on the lock: a program that hangs with it must not keep
+// Claude's access alive. That program could still write the old answer back,
+// so the owner is told to look again.
 func (o *Options) Withdraw() ([]string, error) {
-	if err := o.SaveConsent(false); err != nil {
-		return nil, fmt.Errorf("the answer could not be saved, so Claude still has access: %w", err)
-	}
 	var removed []string
 	var errs []error
+	unlock, lockErr := config.LockSettings(config.SettingsFile(o.Dir))
+	if lockErr != nil {
+		unlock = func() {}
+	}
+	err := o.writeConsent(false)
+	unlock()
+	if err != nil {
+		return nil, fmt.Errorf("the answer could not be saved, so Claude still has access: %w", errors.Join(err, lockErr))
+	}
+	if lockErr != nil {
+		errs = append(errs, fmt.Errorf("your no is saved and claude has no access, but another program may overwrite it: check your answer again in a moment, in Settings or with `proton-mail-mcp settings`: %w", lockErr))
+	}
 	for _, c := range o.Clients {
 		if !c.Available() {
 			continue

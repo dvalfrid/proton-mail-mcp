@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 )
 
 // Settings is what `proton-mail-mcp setup` writes to the user's config
@@ -88,6 +89,10 @@ func ReadSettings(path string) (Settings, error) {
 	return s, nil
 }
 
+// replaceWait bounds WriteFile's new attempts. It is shorter than lockWait,
+// so they don't make another program give up.
+const replaceWait = time.Second
+
 // WriteFile writes data to path atomically (a temporary file, then a
 // rename), readable only by the user, creating the directory (also
 // user-only) if needed.
@@ -111,7 +116,14 @@ func WriteFile(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	// On Windows the file can't be replaced while it is being read, and the
+	// server reads the settings on every call: try again for a moment.
+	err = os.Rename(tmp.Name(), path)
+	for deadline := time.Now().Add(replaceWait); inUse(err) && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil

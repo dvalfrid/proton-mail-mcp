@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -35,6 +36,27 @@ func TestSaveOptionsKeepsAWithdrawal(t *testing.T) {
 		t.Fatal(err)
 	}
 	if s, err := ReadSettings(file); err != nil || !s.AccessOff() || s.MaxChanges != 7 {
+		t.Errorf("settings = %+v, %v", s, err)
+	}
+}
+
+// Windows doesn't replace a file that is being read, and the server reads
+// the settings on every call: the write tries again, but not for ever.
+func TestWriteWhileBeingRead(t *testing.T) {
+	t.Parallel()
+	file := SettingsFile(t.TempDir())
+	if err := WriteSettings(file, Settings{User: "alice@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(150*time.Millisecond, func() { _ = reader.Close() })
+	if err := WriteSettings(file, Settings{User: "alice@example.com", MaxChanges: 7}); err != nil {
+		t.Fatalf("a short read stopped the write: %v", err)
+	}
+	if s, err := ReadSettings(file); err != nil || s.MaxChanges != 7 {
 		t.Errorf("settings = %+v, %v", s, err)
 	}
 }
