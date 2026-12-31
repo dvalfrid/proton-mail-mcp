@@ -138,13 +138,14 @@ func (c *Client) UpdateDraft(ctx context.Context, uid, uidValidity uint32, d Dra
 	case trash == "":
 		return Replaced{}, fmt.Errorf("%w: no folder is marked as Trash", ErrNoSuchFolder)
 	}
+	// Before change, whose errors say the change may be partly done.
+	safe, why, err := c.draftTrashSafe(ctx)
+	if err != nil {
+		return Replaced{}, err
+	}
 	var out Replaced
 	sel := Selection{Folder: drafts, UIDs: []uint32{uid}, UIDValidity: uidValidity}
 	_, err = c.change(ctx, sel, func(ic *imapclient.Client, set imap.UIDSet) error {
-		safe, why, err := c.draftTrashSafe(ic)
-		if err != nil {
-			return err // the connection, before anything changed
-		}
 		created, err := appendDraft(ic, drafts, raw)
 		if err != nil {
 			return err
@@ -168,14 +169,23 @@ func (c *Client) UpdateDraft(ctx context.Context, uid, uidValidity uint32, d Dra
 }
 
 // draftTrashSafe asks Bridge its version and says whether a draft moved to
-// Trash stays there; if not, why says why. err is only a broken connection.
-func (c *Client) draftTrashSafe(ic *imapclient.Client) (safe bool, why string, err error) {
-	rel, err := c.bridgeVersion(ic)
+// Trash stays there; if not, why says why. err is a broken connection or an
+// answer that can't be read. Call it before changing anything: err says that
+// nothing was changed.
+func (c *Client) draftTrashSafe(ctx context.Context) (safe bool, why string, err error) {
+	var rel bridgeRelease
+	err = c.do(ctx, func(ic *imapclient.Client) (err error) {
+		rel, err = c.bridgeVersion(ic)
+		if errors.Is(err, errVersionUnknown) {
+			rel, err = bridgeRelease{}, nil // an answer: the connection is fine
+		}
+		return err
+	})
 	var imapErr *imap.Error
 	switch {
-	case err != nil && !errors.Is(err, errVersionUnknown) && !errors.As(err, &imapErr):
-		return false, "", err
-	case err != nil:
+	case err != nil && !errors.As(err, &imapErr):
+		return false, "", fmt.Errorf("nothing was changed: couldn't read which version Proton Mail Bridge is: %w", err)
+	case err != nil, rel == bridgeRelease{}:
 		return false, "Proton Mail Bridge didn't say which version it is, and Bridge before " +
 			trashDraftsSince.String() + " deletes a draft moved to Trash permanently", nil
 	case !rel.atLeast(trashDraftsSince):

@@ -335,12 +335,8 @@ func (c *Client) Trash(ctx context.Context, s Selection) (int, error) {
 	}
 	if src.role == "drafts" {
 		// Bridge before 3.23.1 deleted drafts moved to Trash permanently.
-		var safe bool
-		var why string
-		if err := c.do(ctx, func(ic *imapclient.Client) (err error) {
-			safe, why, err = c.draftTrashSafe(ic)
-			return err
-		}); err != nil {
+		safe, why, err := c.draftTrashSafe(ctx)
+		if err != nil {
 			return 0, err
 		}
 		if !safe {

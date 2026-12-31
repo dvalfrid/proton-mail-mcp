@@ -29,7 +29,7 @@ In the text, "Proton" means the Proton servers and API, "gluon" means the IMAP s
   - `IDLE` is added unless a remote feature flag, `InboxBridgeImapIdleCapabilityDisabled`, turns it off. So Proton can switch IDLE off remotely.
   - `AUTH=PLAIN` is added unless the "disable IMAP AUTHENTICATE" setting is on.
   - `STARTTLS` is added when a TLS config is set (`SetTLSConfig`).
-- **`ID` gives Bridge's name and version. Verified in source and on a real Bridge.** `ID NIL` is answered with `* ID ("name" "Proton Mail Bridge" "version" "03.27.01" "os" "windows" "vendor" "TODO" "support-url" "TODO")` (seen before login; after login it is not yet tried on a real Bridge, and if it fails `update_draft` leaves the old draft).
+- **`ID` gives Bridge's name and version. Verified in source and on a real Bridge.** `ID NIL` is answered with `* ID ("name" "Proton Mail Bridge" "version" "03.27.01" "os" "windows" "vendor" "TODO" "support-url" "TODO")` (seen before login, on 3.27.1 and 3.27.3). `go-imap` v2.0.0-beta.10 can't read it ([emersion/go-imap#818](https://github.com/emersion/go-imap/issues/818), issue #238): stay on beta.9 until a release after beta.10.
   - gluon builds it from `version.Info` (`NewIMAPIDFromVersionInfo`, [imap/id.go](https://github.com/ProtonMail/gluon/blob/master/imap/id.go)) and prints each part with two digits (`%02v`).
   - Bridge passes its own version and `FullAppName` ("Proton Mail Bridge", set at build time) in `getGluonVersionInfo` ([imapsmtpserver/imap.go](https://github.com/ProtonMail/proton-bridge/blob/master/internal/services/imapsmtpserver/imap.go)).
   - Asked after STARTTLS, the answer comes over the verified TLS connection. `update_draft` uses it to decide whether a draft may go to Trash (section 6).
