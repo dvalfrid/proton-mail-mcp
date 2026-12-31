@@ -111,6 +111,8 @@ func TestStatusHasOneAnswerAboutClaude(t *testing.T) {
 		{"added by hand under another name", "", reg("Fake Claude", exe), "Added to Claude", []ClientState{{Name: "Fake Claude", Registered: true}}},
 		{"only the app knows", exe, nil, "Added to Claude", []ClientState{{Name: "Fake Claude", Registered: true}}},
 		{"another copy", other, reg("Fake Claude", other), "Claude starts another copy", []ClientState{{Name: "Fake Claude", Other: other}}},
+		{"another copy, and claude isn't on PATH", "", reg("Claude Code", other), "Claude starts another copy",
+			[]ClientState{{Name: "Fake Claude"}, {Name: "Claude Code", Other: other, Manual: true}}},
 		{"both copies", exe, reg("Fake Claude", other), "Added to Claude", []ClientState{{Name: "Fake Claude", Registered: true}}},
 	} {
 		f := newFixture(t, true)
@@ -123,6 +125,9 @@ func TestStatusHasOneAnswerAboutClaude(t *testing.T) {
 		}
 		if last := r.Steps[len(r.Steps)-1]; last.Title != tt.title || !reflect.DeepEqual(r.Clients, tt.want) {
 			t.Errorf("%s: the check says %q, the apps are %+v", tt.name, last.Title, r.Clients)
+		}
+		if last := r.Steps[len(r.Steps)-1]; tt.title == "Claude starts another copy" && strings.Contains(last.Hint, "by hand") != r.Clients[len(r.Clients)-1].Manual {
+			t.Errorf("%s: the hint is %q", tt.name, last.Hint)
 		}
 		var st State
 		if err := f.call(t, "state", nil, &st); err != nil || !reflect.DeepEqual(st.Clients, tt.want) {

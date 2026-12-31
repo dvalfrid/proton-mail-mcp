@@ -215,6 +215,21 @@ func TestRegistrationInOneOfTwoDesktopFolders(t *testing.T) {
 	}
 }
 
+// Where the window has no button for it, the hint doesn't name one, but says
+// what to do by hand.
+func TestRegistrationChangedByHand(t *testing.T) {
+	t.Parallel()
+	const exe = "/opt/proton-mail-mcp"
+	reg := Registration{Client: "Claude Code", Where: "x.json", Command: "/elsewhere/proton-mail-mcp"}
+	if s := RegistrationStep(Registrations{Found: []Registration{reg}}, exe); !strings.Contains(s.Hint, "Status page") {
+		t.Errorf("%+v", s)
+	}
+	reg.ByHand = true
+	if s := RegistrationStep(Registrations{Found: []Registration{reg}}, exe); strings.Contains(s.Hint, "Status page") || !strings.Contains(s.Hint, "by hand") || !strings.Contains(s.Hint, exe) {
+		t.Errorf("%+v", s)
+	}
+}
+
 // The check tells this copy from another, as the window does.
 func TestRegistrationOfAnotherCopy(t *testing.T) {
 	t.Parallel()

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/dvalfrid/proton-mail-mcp/internal/check"
 	"github.com/dvalfrid/proton-mail-mcp/internal/help"
@@ -40,8 +41,13 @@ var statusNames = map[check.Status]string{check.OK: "ok", check.Fail: "fail", ch
 // file, the settings in o.Dir and the password in the credential store. The
 // password stays in this process; the steps never contain it.
 func (b *Backend) runCheck(ctx context.Context) StatusResult {
+	// At the same time: asking Claude Code takes a third of a second.
+	var clients []ClientState
+	var regs check.Registrations
+	var wg sync.WaitGroup
+	wg.Go(func() { clients, regs = b.clients() })
 	steps := check.Diagnose(ctx, b.o.Exe, b.o.Dir, b.o.Store.Get)
-	clients, regs := b.clients()
+	wg.Wait()
 	for i, s := range steps {
 		if s.Name == "registered in Claude" {
 			steps[i] = check.RegistrationStep(regs, b.o.Exe)
@@ -72,12 +78,13 @@ func (b *Backend) clients() ([]ClientState, check.Registrations) {
 		}
 		list = append(list, cs)
 	}
-	for _, r := range regs.Found {
+	for n, r := range regs.Found {
 		i := slices.IndexFunc(list, func(c ClientState) bool { return c.Name == r.Client })
 		if i < 0 {
 			i, list = len(list), append(list, ClientState{Name: r.Client, Manual: true})
 		}
 		list[i].starts(r.Command, b.o.Exe)
+		regs.Found[n].ByHand = list[i].Manual
 	}
 	return list, regs
 }

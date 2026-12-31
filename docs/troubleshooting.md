@@ -138,7 +138,7 @@ A bug: the call hit an unexpected state. The server caught it, so other calls st
 The `proton-mail` tools are missing in Claude, or the server shows as disconnected.
 
 **Fix:**
-1. Check the connection (above); the last step, *Added to Claude*, shows which Claude configs have the server, and *Used by* on the Status page lists the Claude apps. If one is missing, choose **Add to Claude…** or **Add** on the Status page, or run `proton-mail-mcp setup` in a terminal. Uninstalling removes the program from Claude, so after installing it again it has to be added again, also when your settings were kept.
+1. Check the connection (above); the last step, *Added to Claude*, shows which Claude configs have the server, and *Used by* on the Status page lists the Claude apps. If one is missing, choose **Add to Claude…** or **Add** on the Status page, or run `proton-mail-mcp setup` in a terminal. Uninstalling removes the program from Claude, so after installing it again it has to be added again, also when your settings were kept. If it says that Claude starts another copy and there is no button to change it, the command `claude` wasn't found: change it by hand, see [Connecting to Claude](../README.md#connecting-to-claude).
 2. Quit Claude Desktop completely (also from the system tray) and start it again; it starts the server only at launch. In Claude Code, start a new session.
 3. Look in the [log](#where-the-logs-are).
 

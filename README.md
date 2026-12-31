@@ -220,6 +220,12 @@ How to contribute, commit format, CI and releases: [CONTRIBUTING.md](CONTRIBUTIN
 claude mcp add --scope user proton-mail -- C:\Tools\proton-mail-mcp\proton-mail-mcp.exe
 ```
 
+If Claude already starts another copy, change the `command` in the file above, or for Claude Code remove the old one first (`claude mcp list` shows its name):
+
+```powershell
+claude mcp remove --scope user proton-mail
+```
+
 Restart the client; the tools appear under `proton-mail`. Keep the password in `.env`, not in the client's config: client configs are often synced or shared.
 
 ### Sending

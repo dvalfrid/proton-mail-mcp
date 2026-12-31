@@ -21,6 +21,8 @@ type Registration struct {
 	Client  string // the app, by the name setup gives it
 	Where   string // its config file
 	Command string // the program it starts
+	// ByHand: the window can't change it, so its button isn't there.
+	ByHand bool
 }
 
 // Registrations is where the Claude apps' configs have the server.
@@ -95,11 +97,12 @@ func RegistrationStep(r Registrations, exe string) Step {
 		return Step{Name: name, Title: titles[name], Status: Advice, Detail: r.Err.Error()}
 	}
 	var where, others []string
-	this := false
+	this, byHand := false, len(r.Found) > 0
 	desktops := len(r.Missing)
 	for _, f := range r.Found {
 		where = append(where, f.Where)
 		others = append(others, f.Where+" starts "+f.Command)
+		byHand = byHand && f.ByHand
 		this = this || exe == "" || Starts(f.Command, exe)
 		if f.Client != claudeCode {
 			desktops++
@@ -111,9 +114,13 @@ func RegistrationStep(r Registrations, exe string) Step {
 			Detail: "no Claude Desktop or Claude Code config names a server for proton-mail-mcp, so Claude can't reach your mailbox",
 			Hint:   "in the Proton Mail MCP window add it to a Claude app on the Status page, or run `proton-mail-mcp setup` in a terminal, or see README → Connecting to Claude"}
 	case !this:
-		return Step{Name: name, Title: "Claude starts another copy", Status: Advice, Help: help.NoTools,
+		s := Step{Name: name, Title: "Claude starts another copy", Status: Advice, Help: help.NoTools,
 			Detail: "not this copy, " + exe + ": " + strings.Join(others, "; "),
-			Hint:   "to use this copy, choose Use this copy next to the app in the Proton Mail MCP window, or run `proton-mail-mcp setup` in a terminal"}
+			Hint:   "to use this copy, change it on the Status page of the Proton Mail MCP window, or run `proton-mail-mcp setup` in a terminal"}
+		if byHand {
+			s.Hint = "to use this copy, change it by hand, because the command `claude` wasn't found: see README → Connecting to Claude, with the program at " + exe
+		}
+		return s
 	case len(r.Missing) > 0:
 		s := Step{Name: name, Title: "Added to Claude, but not everywhere", Status: Advice, Help: help.NoTools,
 			Detail: "in " + strings.Join(where, ", ") + "; not in " + strings.Join(r.Missing, ", "),

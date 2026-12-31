@@ -250,7 +250,7 @@ const S = {
   view: null, status: null, checking: false, fromApp: false,
   update: null, checkingUpdate: false, askSend: false, detailsOpen: undefined, aboutMore: false,
   agree: false, askWithdraw: false, savingConsent: false, consentNote: '', consentError: '',
-  addOnly: false, adding: '', addNote: '', addError: '',
+  checks: 0, addOnly: false, adding: '', addNote: '', addError: '',
 };
 
 // ---- Steps ----
@@ -345,10 +345,13 @@ function stepClaude() {
     return `<h2>Add to Claude</h2>${consentCard()}<p>No Claude Desktop or Claude Code was found on this computer. To add it by hand, see README → <i>Connecting to Claude</i>, with the program at:</p><p class="mono">${esc(S.state?.exe)}</p>`;
   }
   const items = clients.map((c, i) => c.registered ? row(I.ok(), 'ok', esc(c.name), 'Already added')
-    : c.manual ? row(I.warn, 'warnc', esc(c.name), `Starts another copy: <span class="mono">${esc(c.other)}</span>. Setup can't change it here.`)
+    : c.manual ? row(I.warn, 'warnc', esc(c.name), `Starts another copy: <span class="mono">${esc(c.other)}</span>`)
     : `<div class="row"><label class="check" style="width:100%"><input type="checkbox" data-i="${i}" ${S.pick[c.name] ? 'checked' : ''} ${S.registering ? 'disabled' : ''}><div class="text"><div class="title">${esc(c.name)}${c.other ? ': switch to this copy' : ''}</div><div class="sub">${c.other ? `Now starts another copy: <span class="mono">${esc(c.other)}</span>` : 'Found on this computer'}</div></div></label></div>`).join('');
-  return `<h2>Add to Claude</h2>${consentCard()}<p>Choose where Claude gets access:</p>
-    <div class="card rows">${items}</div>
+  // Claude Code is changed with its own command, which isn't found here.
+  const byHand = clients.some(c => c.manual && !c.registered)
+    ? `<div id="by-hand"><p>Setup can't change Claude Code, because the command <code>claude</code> wasn't found. To use this copy, change it by hand: see README → <i>Connecting to Claude</i>, with the program at:</p><p class="mono">${esc(S.state?.exe)}</p><p class="small"><a data-link="help:claude-does-not-show-the-tools" tabindex="0" role="link">Help with this</a></p></div>` : '';
+  return `<h2>Add to Claude</h2>${consentCard()}${addable().length ? '<p>Choose where Claude gets access:</p>' : ''}
+    <div class="card rows">${items}</div>${byHand}
     <p class="small" style="margin-top:14px">Claude can read and organise mail and write drafts. It can't permanently delete anything. Sending is off until you switch it on in Settings; then Claude is told to send only a draft you have seen, and you should let your Claude app ask you before every send.</p>
     ${S.registering ? `<div class="busy small">${I.spin} Adding…</div>` : ''}`;
 }
@@ -414,9 +417,15 @@ const shortPath = p => {
 };
 
 // The navigation pane: the app, its pages, and Close.
-function appNav(v) {
+// The mark next to Status in the menu.
+function navMark() {
+  if (!S.status || S.checking) return '';
   const [m, says] = S.status?.failed ? ['fail', 'needs fixing'] : inNoClaude() ? ['warn', startsOther() ? 'Claude starts another copy' : 'not added to Claude'] : ['ok', 'works'];
-  const mark = n => n === 'status' && S.status && !S.checking ? `<span class="mark ${m}" aria-label="${says}"></span>` : '';
+  return `<span class="mark ${m}" aria-label="${says}"></span>`;
+}
+
+function appNav(v) {
+  const mark = n => n === 'status' ? navMark() : '';
   return `<div class="brand"><span class="brandicon">${ICON()}</span><div><b>Proton Mail MCP</b><span>${esc(S.state?.version || '')}</span></div></div>
     <ol class="steps">${VIEWS.map(([n, label]) => `<li class="nav ${n === v ? 'current' : ''}" data-view="${n}" tabindex="0" role="link" ${n === v ? 'aria-current="page"' : ''}><span class="navicon">${G[n]}</span>${label}${mark(n)}</li>`).join('')}</ol>
     <span class="navspacer"></span>
@@ -436,7 +445,7 @@ const inNoClaude = () => S.state?.consent?.answer !== 'no' && !inClaude().length
 const startsOther = () => (S.state?.clients || []).some(c => c.other);
 // The apps this window can add the program to: not those it can't change.
 const addable = () => (S.state?.clients || []).filter(c => !c.registered && !c.manual);
-const addButton = () => addable().length ? 'Add to Claude…' : 'How to add it';
+const addButton = () => addable().length ? 'Add to Claude…' : startsOther() ? 'How to change it' : 'How to add it';
 
 // The Claude apps on this computer. One that doesn't have the program can be
 // added from its row. That is a choice, not a fault, so it has no warning.
@@ -535,8 +544,12 @@ async function setConsent(agree) {
     S.consentNote = !agree ? 'Withdrawn. Claude has no access to your mail any more.' + (r.removed.length ? ` Removed from ${r.removed.join(' and ')}.` : '')
       : added ? 'Saved.' : 'Saved. Proton Mail MCP is not in Claude yet: choose Status, then ' + addButton();
   } catch (e) { S.consentError = e.message; }
-  S.savingConsent = false; S.askWithdraw = false; renderApp();
+  S.savingConsent = false; S.askWithdraw = false; S.checking = true; renderApp();
   focusOn(S.state.consent.answer === 'yes' ? '#withdraw' : '#agree-now');
+  // Status has to follow. The answer is shown first: the check can take a
+  // while. Another page isn't drawn again, which would lose the focus.
+  if (!await recheck() || S.state.mode !== 'app') return;
+  if (S.view === 'status') renderApp(); else { $('.mark')?.remove(); $('[data-view="status"]').insertAdjacentHTML('beforeend', navMark()); }
 }
 
 // renderApp replaces the page, so what had the focus is gone: put it back.
@@ -643,10 +656,22 @@ function renderApp() {
 
 function show(view) { S.view = view; renderApp(); $('#content').focus({ preventScroll: true }); }
 
+// recheck runs the check. The Claude apps come with its answer, so the
+// heading, the rows and the details always say the same (issue #243). It
+// returns false when a later one has started: that one's answer counts.
+async function recheck() {
+  const n = ++S.checks;
+  let r;
+  try { r = await call('runCheck'); } catch (e) { r = { failed: true, steps: [{ name: 'check', title: "Couldn't run the check", status: 'fail', detail: e.message }] }; }
+  if (n !== S.checks) return false;
+  S.status = r; S.checking = false;
+  if (r.clients) S.state.clients = r.clients;
+  return true;
+}
+
 async function runStatus() {
   S.checking = true; S.detailsOpen = undefined; S.addNote = S.addError = ''; renderApp();
-  try { S.status = await call('runCheck'); if (S.status.clients) S.state.clients = S.status.clients; } catch (e) { S.status = { failed: true, steps: [{ name: 'check', title: "Couldn't run the check", status: 'fail', detail: e.message }] }; }
-  S.checking = false;
+  if (!await recheck()) return;
   const opening = !S.view;
   if (opening) S.view = S.status.failed || inNoClaude() ? 'status' : 'settings';
   renderApp();
@@ -672,8 +697,8 @@ async function addTo(name) {
   try {
     const [r] = await call('register', { names: [name], agree: false });
     if (r?.ok) S.addNote = `Added to ${name}. Restart ${name} to use it there.`; else S.addError = r?.error || `${name} was not found.`;
-    S.state = { ...await call('state'), mode: 'app' };
   } catch (e) { S.addError = e.message; }
+  await recheck();
   S.adding = ''; renderApp();
   // To what it says, or back to the button that can be tried again.
   focusOn(S.addError ? `[data-add="${S.state.clients.findIndex(c => c.name === name)}"]` : '#add-note');

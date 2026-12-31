@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,14 +36,7 @@ func TestBinaryOverStdio(t *testing.T) {
 	defer cancel()
 
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "proton-mail-mcp")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
-	build := exec.CommandContext(ctx, "go", "build", "-o", bin, ".")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
+	bin := buildBinary(ctx, t, dir)
 
 	envFile := filepath.Join(dir, "test.env")
 	env := strings.Join([]string{
@@ -93,6 +88,65 @@ func TestBinaryOverStdio(t *testing.T) {
 	if strings.Contains(stderr.String(), testutil.Password) {
 		t.Fatal("the password appears in the server's log output")
 	}
+}
+
+// TestCheckTellsThisCopyFromAnother runs `proton-mail-mcp check` in the real
+// binary, with invented Claude configs: it says when Claude starts another
+// copy than the one that runs (issue #243).
+func TestCheckTellsThisCopyFromAnother(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the binary")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	br := testutil.NewBridge(t)
+	dir, home := t.TempDir(), t.TempDir()
+	bin := buildBinary(ctx, t, dir)
+	env := append(cleanEnv(), "PROTON_MCP_ENV_FILE="+filepath.Join(dir, "none.env"), "PROTON_MCP_CONFIG_DIR="+dir,
+		"PROTON_BRIDGE_USER="+testutil.User, "PROTON_BRIDGE_PASSWORD="+testutil.Password, "PROTON_BRIDGE_CERT="+br.CertFile(t),
+		"PROTON_BRIDGE_IMAP_PORT="+portOf(t, br.IMAPAddr), "PROTON_BRIDGE_SMTP_PORT="+portOf(t, br.SMTPAddr),
+		// Every folder the Claude configs are looked for in, on each system.
+		"HOME="+home, "USERPROFILE="+home, "APPDATA="+home, "LOCALAPPDATA="+home, "XDG_CONFIG_HOME="+home)
+	for command, another := range map[string]bool{bin: false, filepath.Join(home, "elsewhere", "proton-mail-mcp"): true} {
+		data, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"proton-mail": map[string]any{"command": command}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, ".claude.json"), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(ctx, bin, "check")
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "registered in Claude") {
+			t.Fatalf("check: %v\n%s", err, out)
+		}
+		if strings.Contains(string(out), "not this copy") != another {
+			t.Errorf("Claude starts %s, the check in %s says:\n%s", command, bin, out)
+		}
+	}
+}
+
+// buildBinary builds the server in dir and returns its path.
+func buildBinary(ctx context.Context, t *testing.T, dir string) string {
+	t.Helper()
+	bin := filepath.Join(dir, "proton-mail-mcp")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	if out, err := exec.CommandContext(ctx, "go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	return bin
+}
+
+func portOf(t *testing.T, addr string) string {
+	t.Helper()
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return port
 }
 
 type syncBuffer struct {
