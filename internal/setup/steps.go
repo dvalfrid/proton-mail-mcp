@@ -131,6 +131,11 @@ func (o *Options) Save(user, password string, c Certificate) (string, error) {
 		return "", err
 	}
 	file := config.SettingsFile(o.Dir)
+	unlock, err := config.LockSettings(file)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	prev, _ := config.ReadSettings(file) // an unreadable file is replaced, without options
 	settings := config.Settings{User: user, Host: o.Host, IMAPPort: o.IMAPPort, SMTPPort: o.SMTPPort, CertFile: certFile, Fingerprint: c.Fingerprint}.KeepOptions(prev)
 	if prev.User == "" && settings.Consent == nil {
@@ -141,6 +146,7 @@ func (o *Options) Save(user, password string, c Certificate) (string, error) {
 	if err := config.WriteSettings(file, settings); err != nil {
 		return "", err
 	}
+	unlock() // the credential store may wait for the owner to unlock it
 	if err := o.Store.Set(user, password); err != nil {
 		return file, fmt.Errorf("%w: %w", ErrStore, err)
 	}

@@ -31,7 +31,9 @@ The server found no settings: no username, Bridge password or pinned certificate
 
 What Claude reads in your mailbox is sent to Anthropic, or to another AI provider you connect. Setup asks whether you agree to that, and until you say yes no tool can read or change your mail. You see the same message after you have withdrawn your answer.
 
-**Fix, if you want Claude to have access:** on Windows, open **Proton Mail MCP** from the Start menu, choose **Settings**, read *Where your mail goes* and choose **I agree**. If it is no longer in Claude, then choose **Set up again** on the Status page. In a terminal, run `proton-mail-mcp setup`. Claude can't change the answer for you.
+**Fix, if you want Claude to have access:** on Windows, open **Proton Mail MCP** from the Start menu, choose **Settings**, read *Where your mail goes* and choose **I agree**. If it is no longer in Claude, then choose **Set up again** on the Status page. In a terminal, run `proton-mail-mcp settings set consent yes`, read what it says and type `yes`; if the program is no longer in Claude, then run `proton-mail-mcp setup`. Claude can't change the answer for you.
+
+**Not answered yet:** `proton-mail-mcp check` shows this note if you set up with a version that didn't ask. Claude keeps its access until you answer, in the same place or with `settings set consent yes` or `no`.
 
 **To withdraw:** choose **Withdraw…** in the same place, or run `proton-mail-mcp settings set consent no`. It takes effect at once, also in a Claude that is already running, and removes the program from Claude.
 
@@ -62,20 +64,20 @@ The program on Bridge's port presents a different TLS certificate than the one p
 
 **Fix:** on Windows, open **Proton Mail MCP** from the Start menu. Its Status page checks which program owns the port:
 
-- **"Bridge has a new certificate …"**: the program is Proton's signed Bridge. Choose **Set up again** next to the message to approve the new certificate.
-- **"Another program may be posing as Proton Mail Bridge …"**: it couldn't be confirmed. Don't type your Bridge password yet. *Details* shows which program is on the port. Set up again only if you have just updated or reinstalled Bridge yourself, and the path is where you installed it.
+- **"Bridge has a new certificate …"**: the program is Bridge, signed by Proton AG, in Program Files or in the folder Bridge updates itself into. Choose **Set up again** next to the message to approve the new certificate.
+- **"Another program may be posing as Proton Mail Bridge …"**: it couldn't be confirmed. Don't type your Bridge password yet. *Details* shows which program is on the port. Set up again only if you have just reset or reinstalled Bridge yourself, and the path is where you installed it. An update of Bridge doesn't normally change its certificate. Bridge puts its own updates in `%APPDATA%\protonmail\bridge-v3\updates\<version>\bridge.exe`; if you get this message with that path, the file's signature or the certificate isn't what Bridge's should be.
 
-*Set up again* only starts setup. It never approves a certificate by itself: setup checks the program again, and asks you if it can't confirm it. In a terminal, run `proton-mail-mcp check`, then `proton-mail-mcp setup`. macOS and Linux can't tell which program owns the port, so there you always get the second message.
+*Set up again* only starts setup. It never approves a certificate by itself: setup checks the program again, and asks you unless it is Proton's Bridge in Program Files. It also asks about the update folder, because other programs running as you can change files there. In a terminal, run `proton-mail-mcp check`, then `proton-mail-mcp setup`. macOS and Linux can't tell which program owns the port, so there you always get the second message.
 
 ## Not Proton Mail Bridge
 
 **Check says:** "does not identify itself as Proton Mail Bridge", or a note on *the program on Bridge's port*.
 
-Something answers on Bridge's port, but it doesn't greet like Proton Mail Bridge, or (on Windows) the program that owns the port isn't a validly signed `bridge.exe` under Program Files. The server won't send the Bridge password to a program it can't tell is Bridge.
+Something answers on Bridge's port, but it doesn't greet like Proton Mail Bridge, or (on Windows) the program that owns the port isn't `bridge.exe`, signed by Proton AG, under Program Files or in Bridge's own update folder. The server won't send the Bridge password to a program it can't tell is Bridge.
 
 **Fix:**
-1. Look at the path the check shows. Proton Mail Bridge updates itself and can then run from its own updates folder in your profile (`%APPDATA%\protonmail\bridge-v3\updates\…\bridge.exe`); a path like that, signed, is Bridge. It is only a note, not a failure.
-2. Any other program: find out what it is before going on. If Bridge uses another port, run `proton-mail-mcp setup -imap-port <port>` in a terminal, with the IMAP port Bridge shows.
+1. Look at the path the check shows, and who signed the program. The note about the program is not a failure in itself.
+2. If it isn't Bridge as you installed it, find out what it is before going on. If Bridge uses another port, run `proton-mail-mcp setup -imap-port <port>` in a terminal, with the IMAP port Bridge shows.
 
 ## SMTP not reachable
 

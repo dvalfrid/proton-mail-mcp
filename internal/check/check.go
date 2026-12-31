@@ -95,6 +95,10 @@ func Run(ctx context.Context, in Input) []Step {
 	}
 
 	if in.LoadErr != nil {
+		if where := (*sourceError)(nil); errors.As(in.LoadErr, &where) { // setting up again wouldn't help
+			add(Step{Name: "settings", Status: Fail, Detail: where.err.Error(), Help: help.NotSetUp, Hint: where.hint})
+			return steps
+		}
 		add(Step{Name: "settings", Status: Fail, Detail: in.LoadErr.Error(), Help: help.NotSetUp,
 			Hint: setUpAgain + ", or fill in " + in.SettingsFile,
 			Fix:  "The saved settings or password can't be used. Set up again to save them anew."})
@@ -112,7 +116,12 @@ func Run(ctx context.Context, in Input) []Step {
 
 	if cfg.AccessOff {
 		add(Step{Name: "access", Status: Advice, Detail: "Claude has no access: you haven't agreed to it, or you have withdrawn it", Help: help.NoConsent,
-			Hint: "to give Claude access, " + setUpAgain})
+			Hint: "to give Claude access, on Windows choose Settings in the Proton Mail MCP window, elsewhere run `proton-mail-mcp settings set consent yes` in a terminal"})
+	}
+	if cfg.ConsentUnanswered {
+		add(Step{Name: "access", Status: Advice, Help: help.NoConsent,
+			Detail: "what Claude reads in your mailbox is sent to Anthropic, or another AI provider you connect, and you haven't answered whether that is all right; Claude keeps its access until you do",
+			Hint:   "on Windows choose Settings in the Proton Mail MCP window, elsewhere run `proton-mail-mcp settings set consent yes` (or no) in a terminal"})
 	}
 
 	imapAddr := cfg.IMAPAddr()
@@ -144,7 +153,7 @@ func Run(ctx context.Context, in Input) []Step {
 		return steps
 	case bridge.Fingerprint(served) != bridge.Fingerprint(pin):
 		add(certificateStep(in, served, "Bridge presents "+bridge.Fingerprint(served)+", but "+bridge.Fingerprint(pin)+" is pinned",
-			"Bridge has a new certificate, usually after an update or reinstall."))
+			"Bridge has a new certificate, usually after a reset or reinstall."))
 		return steps
 	default:
 		add(Step{Name: "certificate", Status: OK, Detail: "matches the pinned certificate " + bridge.Fingerprint(pin)})
@@ -161,29 +170,30 @@ func Run(ctx context.Context, in Input) []Step {
 
 // certificateStep is the failure when Bridge's certificate isn't the pinned
 // one, or the pin can't be read. Setting up again is the plain fix only when
-// the program on the port is Proton's signed Bridge with the kind of
-// certificate Bridge makes, as setup judges it. Otherwise something may be
+// the program on the port is Proton's signed Bridge, installed or in its
+// update folder, with the kind of certificate Bridge makes. Setup still asks
+// about one in the update folder. Otherwise something may be
 // posing as Bridge, and the warning comes first (issue #232). served is nil
 // when no certificate could be read.
 func certificateStep(in Input, served *x509.Certificate, detail, what string) Step {
 	s := Step{Name: "certificate", Status: Fail, Help: help.Certificate, Detail: detail}
 	owner, err := in.PortOwner(in.Config.IMAPPort)
-	if err == nil && owner.TrustedBridge() && served != nil && bridge.LooksLikeBridge(served) {
-		s.Detail += "; the port belongs to " + owner.Path + " (validly signed, in Program Files)"
+	if err == nil && owner.ProtonBridge() && served != nil && bridge.LooksLikeBridge(served) {
+		s.Detail += "; the port belongs to " + owner.Describe()
 		s.Hint = what + " To approve it, " + setUpAgain
 		s.Fix = what + " Set up again to approve it."
 		return s
 	}
 	program := "which program holds the port is not known"
 	if err == nil && owner.Path != "" {
-		program = "the port belongs to " + owner.Path
+		program = "the port belongs to " + owner.Describe()
 	}
 	s.Suspect = true
 	s.Detail += "; " + program
 	s.Hint = "Another program may be posing as Proton Mail Bridge: this check couldn't confirm that it is Bridge. " +
-		"Don't type your Bridge password until you know. If you have just updated or reinstalled Bridge yourself, " + setUpAgain
+		"Don't type your Bridge password until you know. If you have just reset or reinstalled Bridge yourself, " + setUpAgain
 	s.Fix = "Another program may be posing as Proton Mail Bridge. This check couldn't confirm that it is Bridge, so don't type your Bridge password until you know. " +
-		"If you have just updated or reinstalled Bridge yourself, you can set up again."
+		"If you have just reset or reinstalled Bridge yourself, you can set up again."
 	return s
 }
 
@@ -248,11 +258,11 @@ func ownerStep(in Input) (Step, bool) {
 	if err != nil {
 		return Step{Name: "port owner", Status: Advice, Detail: "could not tell which program owns the port: " + err.Error()}, true
 	}
-	if o.TrustedBridge() {
-		return Step{Name: "port owner", Status: OK, Detail: o.Path + " (validly signed, in Program Files)"}, true
+	if o.ProtonBridge() {
+		return Step{Name: "port owner", Status: OK, Detail: o.Describe()}, true
 	}
-	return Step{Name: "port owner", Status: Advice, Detail: fmt.Sprintf("%s (signed: %v, in Program Files: %v)", o.Path, o.Signed, o.ProtectedDir), Help: help.NotBridge,
-		Hint: "expected Proton Mail Bridge's bridge.exe, signed and installed under Program Files; check what this program is"}, true
+	return Step{Name: "port owner", Status: Advice, Detail: o.Describe(), Help: help.NotBridge,
+		Hint: "expected Proton Mail Bridge's bridge.exe, signed by Proton AG, under Program Files or in Bridge's own update folder; check what this program is"}, true
 }
 
 // registrationStep looks for the server in the Claude clients' configs. It

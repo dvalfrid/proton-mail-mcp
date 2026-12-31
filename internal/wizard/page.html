@@ -277,7 +277,8 @@ function stepBridge() {
   if (b.error) return head + banner('error', "Bridge's certificate can't be trusted", esc(b.error)) + `<button class="btn" id="retry">Try again</button>`;
 
   let rows = row(I.ok(), 'ok', 'Bridge answers', `Proton Mail Bridge on ${esc(b.addr)}`);
-  if (b.verified) rows += row(I.ok(), 'ok', "It is Proton's own Bridge", `The port belongs to a validly signed bridge.exe in Program Files: <span class="mono">${esc(b.ownerPath)}</span>`);
+  if (b.verified) rows += row(I.ok(), 'ok', "It is Proton's own Bridge", `The port belongs to a bridge.exe signed by Proton AG, in Program Files: <span class="mono">${esc(b.ownerPath)}</span>`);
+  else if (b.updated) rows += row(I.ok(), 'ok', 'It is signed by Proton AG', `It runs from the folder Bridge updates itself into: <span class="mono">${esc(b.ownerPath)}</span>`);
   else rows += row(I.warn, 'warnc', "Couldn't confirm the program on the port", b.ownerKnown ? `<span class="mono">${esc(b.ownerPath)}</span>` : 'This computer can\'t tell which program holds the port.');
   if (!b.looksLikeBridge) rows += row(I.warn, 'warnc', "The certificate isn't the kind Bridge makes");
   if (b.smtpProblem) rows += row(I.warn, 'warnc', 'SMTP could not be checked', esc(b.smtpProblem) + '. Reading mail works without it.');
@@ -285,8 +286,9 @@ function stepBridge() {
 
   const confirm = b.verified ? '' : `<div class="banner warn" style="margin-top:14px"><span class="icon warnc">${I.warn}</span><div class="text">
       <div><b>Is this your Proton Mail Bridge?</b></div>
-      <div style="margin-bottom:10px">Setup couldn't confirm that the program on the port is Proton Mail Bridge as you installed it.
-      Only confirm if Bridge is running and signed in on this computer${b.ownerKnown ? ', and the path above is where you installed it' : ''}.</div>
+      <div style="margin-bottom:10px">${b.updated ? `The program is signed by Proton, but other programs on this computer can change files in its update folder, so setup asks you.
+      Confirm if Bridge is running and signed in on this computer.` : `Setup couldn't confirm that the program on the port is Proton Mail Bridge as you installed it.
+      Only confirm if Bridge is running and signed in on this computer${b.ownerKnown ? ', and the path above is where you installed it' : ''}.`}</div>
       <label class="check"><input type="checkbox" id="confirm" ${S.confirmed ? 'checked' : ''}> Yes, this is my Proton Mail Bridge</label></div></div>`;
   return head + `<div class="card rows">${rows}</div>${confirm}
     <details><summary>Certificate details</summary><p class="small mono" style="margin-top:8px">SHA-256 ${esc(b.fingerprint)}</p></details>`;
@@ -343,7 +345,7 @@ function stepClaude() {
     : `<div class="row"><label class="check" style="width:100%"><input type="checkbox" data-i="${i}" ${S.pick[c.name] ? 'checked' : ''} ${S.registering ? 'disabled' : ''}><div class="text"><div class="title">${esc(c.name)}${c.other ? ': switch to this copy' : ''}</div><div class="sub">${c.other ? `Now starts another copy: <span class="mono">${esc(c.other)}</span>` : 'Found on this computer'}</div></div></label></div>`).join('');
   return `<h2>Add to Claude</h2>${consentCard()}<p>Choose where Claude gets access:</p>
     <div class="card rows">${items}</div>
-    <p class="small" style="margin-top:14px">Claude can read and organise mail and write drafts. It sends only a draft you have seen, after you switch sending on in Settings, and it can't permanently delete anything.</p>
+    <p class="small" style="margin-top:14px">Claude can read and organise mail and write drafts. It can't permanently delete anything. Sending is off until you switch it on in Settings; then Claude is told to send only a draft you have seen, and you should let your Claude app ask you before every send.</p>
     ${S.registering ? `<div class="busy small">${I.spin} Adding…</div>` : ''}`;
 }
 
@@ -519,8 +521,8 @@ function viewSettings() {
     (S.settingsError ? banner('error', "Couldn't save", esc(S.settingsError)) : '') +
     consentSettings() +
     `<h3>What Claude may do</h3><div class="card">
-      ${srow(G.send, 'Send drafts', 'Claude sends a draft you have seen, after asking you. At most 10 per session.', toggle('opt-send', s.allowSend || asking, s.locked.allowSend || busy), locked('allowSend'))}
-      ${asking ? `<div class="infobar"><span class="icon warnc">${I.warn}</span><div class="text"><div class="title">Let Claude send email in your name?</div><div class="sub">Claude asks you before every send. Sent mail can't be taken back.</div>
+      ${srow(G.send, 'Send drafts', 'Claude sends a draft when you ask, at most 10 per session. It is told to send only a draft you have seen. Set your Claude app to ask you before every send.', toggle('opt-send', s.allowSend || asking, s.locked.allowSend || busy), locked('allowSend'))}
+      ${asking ? `<div class="infobar"><span class="icon warnc">${I.warn}</span><div class="text"><div class="title">Let Claude send email in your name?</div><div class="sub">Proton Mail MCP doesn't ask you before a send: your Claude app does, if send_draft is set to always ask. Sent mail can't be taken back.</div>
         <div class="buttons"><button class="btn primary small" id="send-on">Turn on</button><button class="btn small" id="send-cancel">Cancel</button></div></div></div>` : ''}
       ${srow(G.image, 'Show images from the internet', 'Claude fetches an image a message links to, when you ask. The sender can see that you opened the message.', toggle('opt-images', s.allowRemoteImages, s.locked.allowRemoteImages || busy), locked('allowRemoteImages'))}
       ${srow(G.shield, 'Changes per session', `How many messages Claude may change, and drafts it may write, before Claude is restarted. Default ${esc(s.defaultMaxChanges)}.`,
@@ -563,7 +565,7 @@ function viewAbout() {
     : u.update_available ? `<div class="sub">${esc(u.latest)} is available. ${esc(u.how_to_update)} <a data-link="release" tabindex="0">Open the release page</a></div>`
     : `<div class="sub">${esc(u.message)}</div>`;
   const tiles = [[G.read, 'Read and search', 'Mail stays unread'], [G.org, 'Organise', 'Move, label, star, Trash'],
-    [G.draft, 'Write drafts', 'New, replies and forwards'], [G.send, 'Send', 'Only a draft you have seen, when on']]
+    [G.draft, 'Write drafts', 'New, replies and forwards'], [G.send, 'Send', 'Off until you switch it on']]
     .map(([ic, t, s]) => srow(ic, t, s, '')).join('');
   const more = S.aboutMore;
   const groups = (st.tools || []).map(g => `<h3>${esc(g.group)}</h3><div class="card rows tools">${

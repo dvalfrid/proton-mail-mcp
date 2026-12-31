@@ -3,10 +3,13 @@
 package bridge
 
 import (
+	"bytes"
+	"crypto/x509"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unsafe"
 
@@ -14,7 +17,8 @@ import (
 )
 
 // PortOwner reports which program listens on 127.0.0.1:port, whether its
-// Authenticode signature is valid, and whether it lies under Program Files.
+// Authenticode signature is valid and Proton's, and whether it lies under
+// Program Files or in Bridge's update folder.
 // setup pins Bridge's certificate without asking only when all of that
 // holds (Owner.TrustedBridge); otherwise the user decides. Pinning the
 // certificate is what protects the password afterwards
@@ -28,7 +32,34 @@ func PortOwner(port int) (Owner, error) {
 	if err != nil {
 		return Owner{PID: pid}, err
 	}
-	return Owner{PID: pid, Path: path, Signed: signatureValid(path), ProtectedDir: underProgramFiles(path)}, nil
+	signed, signer := signature(path)
+	return Owner{PID: pid, Path: path, Signed: signed, Proton: isProton(signer),
+		ProtectedDir: underProgramFiles(path), UpdateDir: inUpdateDir(path)}, nil
+}
+
+// isProton reports whether a code-signing certificate is Proton AG's, in
+// Switzerland: the organization the issuer has verified.
+func isProton(signer *x509.Certificate) bool {
+	return signer != nil && slices.Equal(signer.Subject.Organization, []string{"Proton AG"}) &&
+		slices.Equal(signer.Subject.Country, []string{"CH"})
+}
+
+// inUpdateDir reports whether path is <version>\bridge.exe in the folder
+// Bridge updates itself into (docs/installation-research.md §A1). Like
+// Program Files, the profile folder comes from Windows, not from the
+// environment.
+func inUpdateDir(path string) bool {
+	dir, err := windows.KnownFolderPath(windows.FOLDERID_RoamingAppData, 0)
+	if err != nil || dir == "" {
+		return false
+	}
+	return isUpdatePath(path, dir)
+}
+
+func isUpdatePath(path, appData string) bool {
+	path = filepath.Clean(path)
+	return strings.EqualFold(filepath.Base(path), bridgeExe) &&
+		strings.EqualFold(filepath.Dir(filepath.Dir(path)), filepath.Join(appData, "protonmail", "bridge-v3", "updates"))
 }
 
 // underProgramFiles reports whether path is inside Program Files. The folder
@@ -95,12 +126,13 @@ func processPath(pid uint32) (string, error) {
 	return windows.UTF16ToString(buf[:size]), nil
 }
 
-// signatureValid asks WinVerifyTrust whether the file carries a valid
-// Authenticode signature. No UI, no revocation check (offline is fine).
-func signatureValid(path string) bool {
+// signature asks WinVerifyTrust whether the file carries a valid
+// Authenticode signature, and returns the signer's certificate from that
+// same verification. No UI, no revocation check (offline is fine).
+func signature(path string) (valid bool, signer *x509.Certificate) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		return false
+		return false, nil
 	}
 	file := windows.WinTrustFileInfo{Size: uint32(unsafe.Sizeof(windows.WinTrustFileInfo{})), FilePath: p}
 	data := windows.WinTrustData{
@@ -112,9 +144,56 @@ func signatureValid(path string) bool {
 		FileOrCatalogOrBlobOrSgnrOrCert: unsafe.Pointer(&file), //nolint:gosec // G103: the Win32 struct takes a pointer to the file info
 	}
 	err = windows.WinVerifyTrustEx(windows.InvalidHWND, &windows.WINTRUST_ACTION_GENERIC_VERIFY_V2, &data)
+	if err == nil {
+		signer = signerOf(data.StateData)
+	}
 	data.StateAction = windows.WTD_STATEACTION_CLOSE
 	_ = windows.WinVerifyTrustEx(windows.InvalidHWND, &windows.WINTRUST_ACTION_GENERIC_VERIFY_V2, &data) // releases the state
-	return err == nil
+	return err == nil, signer
+}
+
+var (
+	wintrust          = windows.NewLazySystemDLL("wintrust.dll")
+	procProvData      = wintrust.NewProc("WTHelperProvDataFromStateData")
+	procSignerInChain = wintrust.NewProc("WTHelperGetProvSignerFromChain")
+	procCertInChain   = wintrust.NewProc("WTHelperGetProvCertFromChain")
+)
+
+// providerCert is the start of CRYPT_PROVIDER_CERT.
+type providerCert struct {
+	_    uint32 // cbStruct
+	cert *windows.CertContext
+}
+
+// signerOf returns the certificate of the first signer in a verification's
+// state, which is valid until the state is closed. The certificate is copied.
+func signerOf(state windows.Handle) *x509.Certificate {
+	for _, p := range []*windows.LazyProc{procProvData, procSignerInChain, procCertInChain} {
+		if p.Find() != nil {
+			return nil
+		}
+	}
+	prov, _, _ := procProvData.Call(uintptr(state))
+	if prov == 0 {
+		return nil
+	}
+	sgnr, _, _ := procSignerInChain.Call(prov, 0, 0, 0)
+	if sgnr == 0 {
+		return nil
+	}
+	r, _, _ := procCertInChain.Call(sgnr, 0)
+	if r == 0 {
+		return nil
+	}
+	pc := *(**providerCert)(unsafe.Pointer(&r)) //nolint:gosec // G103: the Win32 call returns a pointer to the struct, owned by the state
+	if pc.cert == nil || pc.cert.EncodedCert == nil {
+		return nil
+	}
+	cert, err := x509.ParseCertificate(bytes.Clone(unsafe.Slice(pc.cert.EncodedCert, pc.cert.Length))) //nolint:gosec // G103: the certificate's bytes, of the length Windows gives
+	if err != nil {
+		return nil
+	}
+	return cert
 }
 
 // insideDir reports whether path is inside dir, comparing as Windows does:

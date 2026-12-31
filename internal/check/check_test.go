@@ -3,6 +3,8 @@ package check
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
 	"net"
 	"os"
@@ -220,7 +222,8 @@ func TestPrintLinksHelpOnFailure(t *testing.T) {
 // (issue #232). A wrong password is always offered it.
 func TestSetUpAgainAsTheFix(t *testing.T) {
 	t.Parallel()
-	trusted := bridge.Owner{Path: filepath.Join("Proton AG", "Proton Mail Bridge", "bridge.exe"), Signed: true, ProtectedDir: true}
+	trusted := bridge.Owner{Path: filepath.Join("Proton AG", "Proton Mail Bridge", "bridge.exe"), Signed: true, Proton: true, ProtectedDir: true}
+	updated := bridge.Owner{Path: filepath.Join("bridge-v3", "updates", "3.27.3", "bridge.exe"), Signed: true, Proton: true, UpdateDir: true}
 	tests := []struct {
 		name    string
 		owner   bridge.Owner
@@ -228,7 +231,9 @@ func TestSetUpAgainAsTheFix(t *testing.T) {
 		suspect bool
 	}{
 		{"signed Bridge", trusted, nil, false},
-		{"signed, but outside Program Files", bridge.Owner{Path: filepath.Join("Temp", "bridge.exe"), Signed: true}, nil, true},
+		{"signed Bridge that has updated itself", updated, nil, false},
+		{"another signer in the update folder", bridge.Owner{Path: updated.Path, Signed: true, UpdateDir: true}, nil, true},
+		{"signed by Proton, but in another folder", bridge.Owner{Path: filepath.Join("Temp", "bridge.exe"), Signed: true, Proton: true}, nil, true},
 		{"unsigned", bridge.Owner{Path: trusted.Path, ProtectedDir: true}, nil, true},
 		{"unknown owner", bridge.Owner{}, errors.New("not on this system"), true},
 	}
@@ -250,6 +255,32 @@ func TestSetUpAgainAsTheFix(t *testing.T) {
 				t.Errorf("login = %+v", s)
 			}
 		})
+	}
+}
+
+// Proton's Bridge with a certificate of another kind than Bridge makes is
+// not offered setup as the plain fix: the certificate counts too.
+func TestCertificateNotLikeBridges(t *testing.T) {
+	t.Parallel()
+	_, in := setup(t)
+	in.PortOwner = func(int) (bridge.Owner, error) {
+		return bridge.Owner{Path: "bridge.exe", Signed: true, Proton: true, ProtectedDir: true}, nil
+	}
+	other := &x509.Certificate{Subject: pkix.Name{CommonName: "127.0.0.1", Organization: []string{"Someone Else"}}}
+	if s := certificateStep(in, other, "changed", "New."); !s.Suspect {
+		t.Errorf("step = %+v", s)
+	}
+}
+
+// Set up before setup asked, or under an older policy: the check says how to
+// answer, on every system (macOS and Linux have no window that asks).
+func TestConsentUnanswered(t *testing.T) {
+	t.Parallel()
+	_, in := setup(t)
+	in.Config.ConsentUnanswered = true
+	steps := Run(context.Background(), in)
+	if s := find(t, steps, "access"); s.Status != Advice || !strings.Contains(s.Hint, "settings set consent yes") || Failed(steps) {
+		t.Errorf("access = %+v, failed %v", s, Failed(steps))
 	}
 }
 

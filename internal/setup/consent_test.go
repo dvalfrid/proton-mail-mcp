@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -81,15 +82,35 @@ func TestSetupAgainFromBeforeConsent(t *testing.T) {
 	}
 }
 
-// `settings set consent no` withdraws; only setup, which says what it
-// means, can give it.
+// The question comes also when the password can't be saved: with it in .env
+// the server works, but not without an answer.
+func TestSetupAsksWhenTheStoreFails(t *testing.T) {
+	t.Parallel()
+	for answer, off := range map[string]bool{"yes": false, "no": true} {
+		t.Run(answer, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, &script{confirms: []bool{true}, lines: []string{testutil.User, answer}, secrets: []string{testutil.Password}})
+			f.o.Store = failingStore{}
+			s, err := run(t, f)
+			if !errors.Is(err, ErrStore) || s.AccessOff() != off || f.client.got != "" {
+				t.Errorf("err = %v, consent %+v, registered %q", err, s.Consent, f.client.got)
+			}
+			if checkErr := config.CheckConsent(f.o.Dir); (checkErr != nil) != off {
+				t.Errorf("the server's check: %v", checkErr)
+			}
+		})
+	}
+}
+
+// `settings set consent` gives or withdraws. Giving it says what it means
+// and needs a typed yes.
 func TestSettingsCommandConsent(t *testing.T) {
 	t.Parallel()
 	c, out := settingsCmd(t, "")
 	client := &fakeClient{available: true, got: "/opt/proton-mail-mcp"}
 	c.Exe, c.Clients = client.got, []Client{client}
 	if err := c.Run([]string{"set", "consent", "yes"}); err == nil || saved(t, c).Consent != nil {
-		t.Errorf("agreed without being told to what: %v", err)
+		t.Errorf("agreed without a typed yes: %v", err)
 	}
 	if err := c.Run([]string{"set", "consent", "no"}); err != nil {
 		t.Fatal(err)
@@ -103,5 +124,13 @@ func TestSettingsCommandConsent(t *testing.T) {
 	c.Out = io.Discard
 	if err := c.Run([]string{"set", "max_changes", "30"}); err != nil || !saved(t, c).AccessOff() {
 		t.Errorf("changing another option gave access back: %v", err)
+	}
+	out.Reset()
+	c.Out, c.In = out, strings.NewReader("yes\n")
+	if err := c.Run([]string{"set", "consent", "yes"}); err != nil || !saved(t, c).ConsentCurrent() {
+		t.Errorf("agreeing: %v", err)
+	}
+	if !strings.Contains(out.String(), ConsentText[0]) || !strings.Contains(out.String(), PrivacyURL) {
+		t.Errorf("agreed without being told to what:\n%s", out)
 	}
 }

@@ -18,7 +18,7 @@ func TestRequireConsent(t *testing.T) {
 	t.Parallel()
 	var refused error
 	m := mail.NewUnconfigured(config.ErrNoConsent, nil)
-	s := New("test", m, Folders{}, nil, nil, nil)
+	s := New("test", m, Folders{}, nil, nil, nil, config.Option{Name: "label colors", Value: "Secret label=blue"})
 	s.AddReceivingMiddleware(RequireConsent(func() error { return refused }))
 	ran := 0
 	mcp.AddTool(s, &mcp.Tool{Name: "added_later"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, struct{}, error) {
@@ -63,7 +63,19 @@ func TestRequireConsent(t *testing.T) {
 	if ran != 1 {
 		t.Errorf("the handler ran %d times", ran)
 	}
-	if r, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "about"}); err != nil || r.IsError {
-		t.Errorf("about without consent: %+v, %v", r, err)
+	// about answers, but without the owner's settings or the login.
+	about := func() string {
+		r, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "about"})
+		if err != nil || r.IsError {
+			t.Fatalf("about: %+v, %v", r, err)
+		}
+		return r.Content[0].(*mcp.TextContent).Text
+	}
+	if text := about(); strings.Contains(text, "Secret label") || !strings.Contains(text, "Not checked") {
+		t.Errorf("about without consent: %s", text)
+	}
+	refused = nil
+	if text := about(); !strings.Contains(text, "Secret label") || strings.Contains(text, "Not checked") {
+		t.Errorf("about with consent: %s", text)
 	}
 }

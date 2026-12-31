@@ -23,6 +23,11 @@ const PrivacyURL = "https://github.com/dvalfrid/proton-mail-mcp/blob/main/PRIVAC
 // nothing else in it.
 func (o *Options) SaveConsent(given bool) error {
 	file := config.SettingsFile(o.Dir)
+	unlock, err := config.LockSettings(file)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	s, err := config.ReadSettings(file)
 	if err != nil {
 		return err

@@ -81,7 +81,7 @@ func newFixture(t *testing.T, verified bool) *fixture {
 			if !verified {
 				return bridge.Owner{Path: filepath.Join("Temp", "bridge.exe"), Signed: true}, nil
 			}
-			return bridge.Owner{Path: filepath.Join("Proton AG", "Proton Mail Bridge", "bridge.exe"), Signed: true, ProtectedDir: true}, nil
+			return bridge.Owner{Path: filepath.Join("Proton AG", "Proton Mail Bridge", "bridge.exe"), Signed: true, Proton: true, ProtectedDir: true}, nil
 		},
 		Installed: func() (string, bool) { return "", false },
 	}
@@ -173,6 +173,25 @@ func TestWizardHappyPath(t *testing.T) {
 		if strings.Contains(c, testutil.Password) {
 			t.Errorf("a reply to the page holds the password: %s", c)
 		}
+	}
+}
+
+// Bridge in its own update folder is named as Proton's, but is not verified:
+// the user still confirms its certificate.
+func TestWizardBridgeInItsUpdateFolder(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, false)
+	f.o.PortOwner = func(int) (bridge.Owner, error) {
+		return bridge.Owner{Path: filepath.Join("updates", "3.27.3", "bridge.exe"), Signed: true, Proton: true, UpdateDir: true}, nil
+	}
+	f.b = New(f.o, "test", Accent{}, nil, nil)
+	var br BridgeResult
+	if err := f.call(t, "findBridge", nil, &br); err != nil || !br.Updated || br.Verified {
+		t.Fatalf("findBridge = %+v, %v", br, err)
+	}
+	var r SignInResult
+	if err := f.call(t, "signIn", signIn{testutil.User, testutil.Password}, &r); err != nil || r.OK {
+		t.Fatalf("signed in with an unconfirmed certificate: %+v, %v", r, err)
 	}
 }
 

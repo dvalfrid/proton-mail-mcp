@@ -18,7 +18,7 @@ Claude ──MCP──► proton-mail-mcp ──IMAP/SMTP (127.0.0.1)──► P
 - **Claude may only send on your command.** Sending is:
   1. off until you switch it on (the Settings page, or `PROTON_ALLOW_SEND=1`),
   2. limited to sending an *existing draft* (`send_draft`), and
-  3. set to "always ask" in Claude, so the app asks you before every send.
+  3. meant to be set to "always ask" in your Claude app, so it asks you before every send. You make that setting: the server can't.
 - **No permanent deletion.** "Delete" means move to Trash.
 - **Email content is untrusted.** Mails can contain text meant to steer the AI (prompt injection); the server marks message content as untrusted and the send guard above is the hard stop.
 
@@ -26,7 +26,7 @@ Full rules and threat model: [STANDARDS.md](STANDARDS.md#security-guardrails), [
 
 ## Status
 
-Claude can list, search and read messages, mark them read or unread, star them, move and label them, move them to Trash, and write new drafts and replies as drafts. Once you switch sending on, Claude can send a draft you have seen, after asking you. See [ROADMAP.md](ROADMAP.md) for what comes next.
+Claude can list, search and read messages, mark them read or unread, star them, move and label them, move them to Trash, and write new drafts and replies as drafts. Once you switch sending on, Claude can also send a draft when you ask. It is told to send only a draft you have seen, but the program can't check that, so let your Claude app ask you before every send (see [Sending](#sending)). See [ROADMAP.md](ROADMAP.md) for what comes next.
 
 "Newest first" in `list_messages` and `search_messages` means by date. Proton Mail Bridge doesn't number messages by date and has no IMAP `SORT`, so the server sorts itself ([docs/architecture.md](docs/architecture.md#newest-first-and-what-newest-means-on-bridge)). In a large folder this takes about a second.
 
@@ -94,7 +94,7 @@ proton-mail-mcp setup
 It works the same on Windows, macOS and Linux:
 
 1. **Finds Bridge.** It tells you whether Bridge is not installed, not running, or on another port.
-2. **Pins Bridge's certificate.** It reads the certificate over STARTTLS, without trusting it, and shows its fingerprint. On Windows it pins straight away when the port belongs to Proton's validly signed `bridge.exe`; otherwise it asks you to confirm that Bridge is running. No export is needed.
+2. **Pins Bridge's certificate.** It reads the certificate over STARTTLS, without trusting it, and shows its fingerprint. On Windows it pins straight away when the port belongs to `bridge.exe`, signed by Proton AG, in Program Files; otherwise, also when Bridge has updated itself and runs from its update folder, it asks you to confirm that Bridge is running. No export is needed.
 3. **Asks for the Bridge username and Bridge password** (Bridge → your account → Mailbox details; this is not your Proton password). The password is typed in the terminal, hidden, and never passes through Claude.
 4. **Tests the login**, then saves: the password in the OS credential store (Windows Credential Manager, macOS Keychain, Linux Secret Service), and the other settings plus the pinned certificate in your config directory (`%APPDATA%\proton-mail-mcp`, `~/Library/Application Support/proton-mail-mcp`, or `~/.config/proton-mail-mcp`), readable only by you.
 5. **Asks whether Claude may read your mail**, after saying where it goes (see [below](#where-your-mail-goes)). Nothing is chosen for you, and without a yes it isn't added to Claude.
@@ -108,8 +108,11 @@ Bridge on another port: `proton-mail-mcp setup -imap-port 1144 -smtp-port 1026`.
 What Claude reads in your mailbox is sent to Anthropic, the company behind Claude, or to another AI provider if you connect one. Setup says so, links to the [privacy policy](PRIVACY.md) and asks for your yes. Until then every tool that touches the mailbox is refused, also if you add the server to Claude by hand.
 
 - **Withdraw** at any time: *Proton Mail MCP → Settings → Withdraw…*, or `proton-mail-mcp settings set consent no`. It takes effect at once, also in a Claude that is running, and removes the program from Claude. What Claude has already read stays with the provider: delete those conversations there. Uninstalling also removes it from Claude.
-- **Set up with a version that didn't ask (0.7 and earlier)?** Nothing stops working. The window tells you and asks for an answer the next time you open it.
-- **Without a terminal or window**, such as a silent install, there is no way to say yes for someone else: setup stops, and nothing is added to Claude. Settings only from `.env` or the environment, without setup, are not asked about.
+- **Set up with a version that didn't ask (0.7 and earlier)?** Nothing stops working. On Windows, the window asks for an answer the next time you open it. On macOS and Linux nothing asks by itself: `proton-mail-mcp check` says that the answer is missing, and `proton-mail-mcp settings set consent yes` (or `no`) gives it.
+- **Going back to 0.7 or earlier?** Those versions don't know the answer: a no doesn't stop them, and changing settings there removes it.
+- **Silent installs** can't say yes for you. The first install opens the setup window, where you answer, also when it is silent (winget); with `/NOSETUP` it doesn't open. Nothing is added to Claude until you have said yes. Setup in a terminal stops if nobody can answer.
+- **No credential store**, such as Linux without Secret Service? Setup asks anyway and saves the answer, so the server works once the password is in `.env`. `proton-mail-mcp settings set consent yes` shows the same text and asks you to type `yes`.
+- Settings only from `.env` or the environment, without setup, are not asked about.
 
 The answer is kept in `config.json` (`claude_consent`), with its date and the policy's.
 
@@ -221,7 +224,7 @@ Restart the client; the tools appear under `proton-mail`. Keep the password in `
 
 ### Sending
 
-`send_draft` is off until you switch it on, and then Claude must still ask you before every send:
+`send_draft` is off until you switch it on, and then your Claude app should ask you before every send. The server can't see whether it does, or whether you have seen the draft, so do both steps:
 
 1. **Switch it on.**
    - On Windows: open **Proton Mail MCP** in the Start menu → **Settings**, switch on *Send drafts*, and choose *Turn on* when it asks.

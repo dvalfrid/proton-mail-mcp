@@ -217,7 +217,7 @@ func TestSetupPinsWithoutAskingWhenOwnerIsVerified(t *testing.T) {
 	f.o.PortOwner = func(int) (bridge.Owner, error) {
 		// filepath.Join, so the path splits on this OS's separator: the real
 		// owner check only exists on Windows, but the test runs everywhere.
-		return bridge.Owner{Path: filepath.Join("Proton AG", "Proton Mail Bridge", "bridge.exe"), Signed: true, ProtectedDir: true}, nil
+		return bridge.Owner{Path: filepath.Join("Proton AG", "Proton Mail Bridge", "bridge.exe"), Signed: true, Proton: true, ProtectedDir: true}, nil
 	}
 	if err := Run(context.Background(), f.o); err != nil {
 		t.Fatalf("%v\n%s", err, f.out)
@@ -246,6 +246,23 @@ func TestSetupAsksForASignedImpostor(t *testing.T) {
 	}
 	if _, err := os.Stat(f.o.Dir); !errors.Is(err, os.ErrNotExist) {
 		t.Error("settings were written")
+	}
+}
+
+// Bridge that has updated itself runs from a folder the user's programs can
+// write in: setup says it is Proton's, and still asks.
+func TestSetupAsksForBridgeInItsUpdateFolder(t *testing.T) {
+	t.Parallel()
+	ask := &script{confirms: []bool{false}}
+	f := newFixture(t, ask)
+	f.o.PortOwner = func(int) (bridge.Owner, error) {
+		return bridge.Owner{Path: filepath.Join("updates", "3.27.3", "bridge.exe"), Signed: true, Proton: true, UpdateDir: true}, nil
+	}
+	if err := Run(context.Background(), f.o); !errors.Is(err, ErrAborted) {
+		t.Fatalf("err = %v, want ErrAborted after the user said no\n%s", err, f.out)
+	}
+	if !strings.Contains(f.out.String(), "signed by Proton AG, in Bridge's update folder") {
+		t.Errorf("output:\n%s", f.out)
 	}
 }
 

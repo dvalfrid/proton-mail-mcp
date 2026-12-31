@@ -38,11 +38,11 @@ const base = [{ name: 'settings', title: 'Settings', status: 'ok', detail: 'conf
   { name: 'bridge', title: 'Proton Mail Bridge', status: 'ok', detail: '127.0.0.1:1143 answers' }];
 const failing = {
   'status-cert': { name: 'certificate', title: "Bridge's certificate", status: 'fail', help: 'certificate-does-not-match',
-    detail: 'Bridge presents 5C:1E:9A:04, but 0B:D8:6F:12 is pinned; the port belongs to C:\\Program Files\\Proton AG\\Proton Mail Bridge\\bridge.exe (validly signed, in Program Files)',
-    fix: 'Bridge has a new certificate, usually after an update or reinstall. Set up again to approve it.' },
+    detail: 'Bridge presents 5C:1E:9A:04, but 0B:D8:6F:12 is pinned; the port belongs to C:\\Program Files\\Proton AG\\Proton Mail Bridge\\bridge.exe (signed by Proton AG, in Program Files)',
+    fix: 'Bridge has a new certificate, usually after a reset or reinstall. Set up again to approve it.' },
   'status-suspect': { name: 'certificate', title: "Bridge's certificate", status: 'fail', help: 'certificate-does-not-match', suspect: true,
-    detail: 'Bridge presents 5C:1E:9A:04, but 0B:D8:6F:12 is pinned; the port belongs to C:\\Users\\alice\\Downloads\\bridge.exe',
-    fix: "Another program may be posing as Proton Mail Bridge. This check couldn't confirm that it is Bridge, so don't type your Bridge password until you know. If you have just updated or reinstalled Bridge yourself, you can set up again." },
+    detail: 'Bridge presents 5C:1E:9A:04, but 0B:D8:6F:12 is pinned; the port belongs to C:\\Users\\alice\\Downloads\\bridge.exe (signed, but not by Proton AG, outside Program Files)',
+    fix: "Another program may be posing as Proton Mail Bridge. This check couldn't confirm that it is Bridge, so don't type your Bridge password until you know. If you have just reset or reinstalled Bridge yourself, you can set up again." },
   'status-login': { name: 'login', title: 'Signing in to Bridge', status: 'fail', help: 'login-failed', detail: 'login refused by Proton Mail Bridge for alice@example.com',
     fix: "Bridge didn't accept the saved password, usually because it changed when Bridge was reset. Set up again with the password Bridge shows now: open your account in Bridge and choose Mailbox details." },
 }[window.__case];
@@ -71,7 +71,8 @@ window.__pmcp = (id, method, args) => {
     case 'checkUpdate': reply({ running: '0.6.0', latest: '0.6.0', update_available: false, message: 'You have the latest version (0.6.0).' }); break;
     case 'findBridge': reply({ addr: '127.0.0.1:1143', answers: true, isBridge: true, installed: true,
       fingerprint: '5C:1E:9A:04:7D:B2:63:F0:8A:21:CE:47:93:0B:D8:6F:12:A5:3E:C9:70:4D:E1:88:2B:96:F4:0C:57:A3:1D:6E',
-      looksLikeBridge: true, ownerKnown: true, ownerPath: 'C:\\Program Files\\Proton AG\\Proton Mail Bridge\\bridge.exe', verified: true }); break;
+      looksLikeBridge: true, ownerKnown: true, verified: window.__case !== 'bridge-updated', updated: window.__case === 'bridge-updated',
+      ownerPath: window.__case === 'bridge-updated' ? 'C:\\Users\\alice\\AppData\\Roaming\\protonmail\\bridge-v3\\updates\\3.27.3\\bridge.exe' : 'C:\\Program Files\\Proton AG\\Proton Mail Bridge\\bridge.exe' }); break;
     default: reply(null);
   }
   return Promise.resolve();
@@ -85,6 +86,8 @@ func main() {
 	page, _, _ := strings.Cut(arg, "-")
 	step, err := strconv.Atoi(page)
 	switch arg {
+	case "bridge-updated":
+		step, err = 1, nil
 	case "claude-yes":
 		step, err = 3, nil
 	case "done-no":

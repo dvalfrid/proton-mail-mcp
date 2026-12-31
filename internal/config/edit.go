@@ -111,11 +111,37 @@ func ApplyOptions(saved Settings, v OptionValues, locked map[string]bool, confir
 	return saved, nil
 }
 
+// SaveOptions writes the options into the settings file, changing nothing
+// else in it. It reads the file under the lock, so what another program has
+// just saved there, such as a withdrawn consent, is kept.
+func SaveOptions(file string, v OptionValues, locked map[string]bool, confirmSend bool) error {
+	unlock, err := LockSettings(file)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	saved, err := ReadSettings(file)
+	if err != nil {
+		return err
+	}
+	if saved, err = ApplyOptions(saved, v, locked, confirmSend); err != nil {
+		return err
+	}
+	return WriteSettings(file, saved)
+}
+
+// OptionKeys are the variables of the owner's options, which setup keeps
+// (Settings.KeepOptions); ConnectionKeys are those setup writes itself.
+var (
+	OptionKeys     = []string{EnvAllowRemoteImages, EnvAttachmentDir, EnvOutboxDir, EnvMaxChanges, EnvAllowSend, EnvLabelColors, EnvUpdateChannel}
+	ConnectionKeys = []string{EnvUser, EnvPassword, EnvHost, EnvIMAPPort, EnvSMTPPort, EnvCert}
+)
+
 // Locked returns the option variables that .env or the environment set,
 // which override config.json.
 func Locked(dotenv map[string]string, saved Settings) map[string]bool {
 	out := map[string]bool{}
-	for _, key := range []string{EnvAllowRemoteImages, EnvAttachmentDir, EnvOutboxDir, EnvMaxChanges, EnvAllowSend, EnvLabelColors, EnvUpdateChannel} {
+	for _, key := range OptionKeys {
 		switch Origin(key, dotenv, saved) {
 		case FromEnvironment, FromDotEnv:
 			out[key] = true

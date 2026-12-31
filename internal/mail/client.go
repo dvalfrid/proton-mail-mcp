@@ -46,7 +46,7 @@ var (
 	ErrNotSetUp          = errors.New("proton-mail-mcp isn't set up on this computer: open Proton Mail MCP from the Start menu, or run `proton-mail-mcp setup` in a terminal")
 	ErrBridgeUnreachable = errors.New("start Proton Mail Bridge, sign in, and try again; `proton-mail-mcp check` shows what is wrong")
 	ErrLoginFailed       = errors.New("the Bridge password may have changed (it does when Bridge is reset): open Proton Mail MCP from the Start menu and choose Set up again, or run `proton-mail-mcp setup` in a terminal")
-	ErrCertificate       = errors.New("usually Bridge has a new certificate after an update or reinstall, but another program could be posing as it: open Proton Mail MCP from the Start menu, see on its Status page whether it is Proton's Bridge, and then choose Set up again (in a terminal: `proton-mail-mcp check`, then `proton-mail-mcp setup`)")
+	ErrCertificate       = errors.New("usually Bridge has a new certificate after a reset or reinstall, but another program could be posing as it: open Proton Mail MCP from the Start menu, see on its Status page whether it is Proton's Bridge, and then choose Set up again (in a terminal: `proton-mail-mcp check`, then `proton-mail-mcp setup`)")
 )
 
 // ErrInternal means an operation failed on a bug (a panic) rather than on

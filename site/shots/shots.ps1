@@ -33,7 +33,7 @@ $shots = @{ '0' = 'wizard-welcome'; '1' = 'wizard-bridge'; '2' = 'wizard-account
     'status' = 'app-status'; 'settings' = 'app-settings'; 'about' = 'app-about' }
 $names = '0', '1', '2', '3', '4', 'status', 'settings', 'about'
 if ($Review) {
-    $names = '3', 'claude-yes', 'done-no', 'status-ask', 'status-off', 'status-cert', 'status-suspect', 'status-login', 'settings-ask', 'settings-off', 'settings-withdraw'
+    $names = 'bridge-updated', '3', 'claude-yes', 'done-no', 'status-ask', 'status-off', 'status-cert', 'status-suspect', 'status-login', 'settings-ask', 'settings-off', 'settings-withdraw'
     foreach ($n in $names) { if (-not $shots[$n]) { $shots[$n] = $n } }
 }
 try {

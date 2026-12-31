@@ -91,6 +91,9 @@ type Config struct {
 	// AccessOff: the owner hasn't agreed to let Claude in (Settings.AccessOff),
 	// filled in by check.Load for the check; the server asks CheckConsent.
 	AccessOff bool
+	// ConsentUnanswered: set up before setup asked, or agreed to an older
+	// policy. Claude keeps its access; the check says how to answer.
+	ConsentUnanswered bool
 }
 
 // IMAPAddr returns host:port for IMAP.

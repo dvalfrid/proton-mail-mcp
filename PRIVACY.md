@@ -22,7 +22,7 @@ The program can also change your mailbox when Claude calls its tools: mark, star
 
 ## What is sent to Claude and Anthropic
 
-Versions after 0.7.0 ask for your yes to this during setup. Without it, the program isn't added to Claude and gives Claude nothing from your mailbox. If you set it up with an earlier version, it keeps working, and the program's window asks you the next time you open it. If you put the settings in a `.env` file or the environment instead of running setup, it doesn't ask.
+Versions after 0.7.0 ask for your yes to this during setup. Without it, the program isn't added to Claude and gives Claude nothing from your mailbox. If you set it up with an earlier version, it keeps working until you answer. On Windows, the program's window asks you the next time you open it. On macOS and Linux nothing asks you by itself: run `proton-mail-mcp settings set consent yes` or `no` in a terminal. If you put the settings in a `.env` file or the environment instead of running setup, it doesn't ask.
 
 The program gives Claude the result of each tool Claude uses, and nothing in between. Depending on what you ask, that is:
 

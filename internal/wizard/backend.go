@@ -245,6 +245,7 @@ type BridgeResult struct {
 	OwnerKnown      bool   `json:"ownerKnown"`
 	OwnerPath       string `json:"ownerPath,omitempty"`
 	Verified        bool   `json:"verified"`
+	Updated         bool   `json:"updated"`         // Proton's signed Bridge, in its update folder: the user still confirms
 	Error           string `json:"error,omitempty"` // Bridge answers, but the certificate could not be read or SMTP differs
 }
 
@@ -269,6 +270,7 @@ func (b *Backend) findBridge(ctx context.Context) BridgeResult {
 	r.Fingerprint, r.LooksLikeBridge, r.SMTPProblem, r.Verified = c.Fingerprint, c.LooksLikeBridge, c.SMTPProblem, c.Verified
 	if c.OwnerKnown {
 		r.OwnerKnown, r.OwnerPath = true, c.Owner.Path
+		r.Updated = !c.Verified && c.LooksLikeBridge && c.Owner.ProtonBridge()
 	}
 	return r
 }
