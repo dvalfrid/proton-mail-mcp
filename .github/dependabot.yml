@@ -30,6 +30,9 @@ updates:
       gomod:
         patterns: ["*"]
     ignore:
+      # Can't read Bridge's answer to IMAP ID (issue #238); fixed after it.
+      - dependency-name: "github.com/emersion/go-imap/v2"
+        versions: ["2.0.0-beta.10"]
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
     commit-message:
