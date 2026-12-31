@@ -441,6 +441,9 @@ function viewStatus() {
       (s.help ? `<div class="what"><a data-help="${esc(s.help)}" tabindex="0">Help with this</a></div>` : '');
     return `<div class="row"><span class="icon ${cls}">${ic}</span><div class="text"><div class="title">${esc(s.title || s.name)}</div><div class="sub">${esc(cap(s.detail))}</div>${what}</div></div>`;
   }).join('');
+  // Without the owner's yes, or in no Claude app, Claude can't read either.
+  const reads = S.state?.consent?.answer !== 'no' && inClaude().length > 0;
+  const cannot = fail?.name === 'SMTP' ? (reads ? "Claude can read your mail and write drafts, but not send." : "Bridge works for reading mail, but not for sending.") : "Claude can't reach your mailbox until this works.";
   const open = S.detailsOpen ?? !!r.failed;
   const failed = r.steps.filter(s => s.status === 'fail').length;
   const off = S.state?.consent?.answer === 'no';
@@ -452,9 +455,9 @@ function viewStatus() {
     ? `<div class="card fix suspect"><span class="icon warnc">${I.warn}</span><div class="text"><div class="title" id="fix-text">${esc(fail.fix)}</div><div class="sub">${fail.help ? `<a data-help="${esc(fail.help)}" tabindex="0" role="link">How to find out</a> · ` : ''}<a data-setup tabindex="0" role="button" aria-describedby="fix-text">Set up again</a></div></div>${again.replace('class="btn"', 'class="btn primary" aria-describedby="fix-text"')}</div>`
     : `<div class="card fix"><span class="icon err">${I.err}</span><div class="text"><div class="title" id="fix-text">${esc(fail.fix)}</div>${fail.help ? `<div class="sub"><a data-help="${esc(fail.help)}" tabindex="0">Help with this</a></div>` : ''}</div><div class="buttons"><button class="btn primary" id="fix-setup" data-setup aria-describedby="fix-text">Set up again</button>${again}</div></div>`;
   const hero = r.failed && fixCard
-    ? `<div class="card hero bad"><div class="badge">${G.cross}</div><div class="text"><div class="htitle">${esc(fail.title)}</div><div class="sub">Claude can't reach your mailbox until this works.</div></div></div>${fixCard}`
+    ? `<div class="card hero bad"><div class="badge">${G.cross}</div><div class="text"><div class="htitle">${esc(fail.title)}</div><div class="sub">${cannot}</div></div></div>${fixCard}`
     : r.failed
-    ? `<div class="card hero bad"><div class="badge">${G.cross}</div><div class="text"><div class="htitle">${esc(fail?.title || 'Something needs fixing')}</div><div class="sub">Claude can't reach your mailbox until this works.</div></div></div>
+    ? `<div class="card hero bad"><div class="badge">${G.cross}</div><div class="text"><div class="htitle">${esc(fail?.title || 'Something needs fixing')}</div><div class="sub">${cannot}</div></div></div>
        <div class="card fix"><span class="icon err">${I.err}</span><div class="text"><div class="title">${fail?.hint ? hintHTML(fail.hint) : 'Fix it, then check again.'}</div>${fail?.help ? `<div class="sub"><a data-help="${esc(fail.help)}" tabindex="0">Help with this</a></div>` : ''}</div><button class="btn primary" id="check-again">Check again</button></div>`
     : off
     ? `<div class="card hero"><div class="badge busy" style="color:var(--fg2)">${G.shield}</div><div class="text"><div class="htitle">Claude has no access</div><div class="sub">Bridge works, but you haven't agreed to let Claude read your mail, or you have withdrawn it.</div></div><button class="btn primary" data-view="settings">Open Settings</button></div>`

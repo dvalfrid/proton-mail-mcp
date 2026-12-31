@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
 	"net"
@@ -82,6 +83,32 @@ func TestCertificates(t *testing.T) {
 	}
 	if fp := Fingerprint(want); len(fp) != 95 || strings.Count(fp, ":") != 31 {
 		t.Errorf("fingerprint format %q", fp)
+	}
+}
+
+// The certificates Bridge makes, before and from 3.27.3 on Windows (issue
+// #240), and nothing else.
+func TestLooksLikeBridge(t *testing.T) {
+	t.Parallel()
+	name := func(cn, org, unit string) pkix.Name {
+		return pkix.Name{Country: []string{"CH"}, Organization: []string{org}, OrganizationalUnit: []string{unit}, CommonName: cn}
+	}
+	old, windows := name("127.0.0.1", "Proton AG", "Proton Mail"), name("Proton Mail Bridge", "Proton AG", "Proton Mail")
+	for _, tt := range []struct {
+		what            string
+		subject, issuer pkix.Name
+		want            bool
+	}{
+		{"every system before 3.27.3", old, old, true},
+		{"Windows from 3.27.3", windows, windows, true},
+		{"another name", name("localhost", "Proton AG", "Proton Mail"), name("localhost", "Proton AG", "Proton Mail"), false},
+		{"another organization", name("Proton Mail Bridge", "Someone Else", "Proton Mail"), name("Proton Mail Bridge", "Someone Else", "Proton Mail"), false},
+		{"another unit", name("Proton Mail Bridge", "Proton AG", "Other"), name("Proton Mail Bridge", "Proton AG", "Other"), false},
+		{"issued by another", windows, old, false},
+	} {
+		if got := LooksLikeBridge(&x509.Certificate{Subject: tt.subject, Issuer: tt.issuer}); got != tt.want {
+			t.Errorf("%s: LooksLikeBridge = %v", tt.what, got)
+		}
 	}
 }
 

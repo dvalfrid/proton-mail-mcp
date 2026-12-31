@@ -9,8 +9,8 @@
 //
 // and, to review the page in states the website doesn't show:
 //
-//	<claude-yes | done-no | status-ask | status-off | status-cert | status-suspect |
-//	 status-login | settings-ask | settings-off | settings-withdraw> <light|dark>
+//	<claude-yes | done-no | status-ask | status-off | status-down | status-smtp | status-cert |
+//	 status-suspect | status-login | settings-ask | settings-off | settings-withdraw> <light|dark>
 package main
 
 import (
@@ -37,13 +37,17 @@ const consent = window.__case === 'settings-off' || window.__case === 'status-of
 const base = [{ name: 'settings', title: 'Settings', status: 'ok', detail: 'config.json and the saved password' },
   { name: 'bridge', title: 'Proton Mail Bridge', status: 'ok', detail: '127.0.0.1:1143 answers' }];
 const failing = {
-  'status-cert': { name: 'certificate', title: "Bridge's certificate", status: 'fail', help: 'certificate-does-not-match',
+  'status-down': { name: 'Bridge reachable', title: "Proton Mail Bridge isn't answering", status: 'fail', help: 'bridge-not-running', detail: 'nothing answers on 127.0.0.1:1143',
+    hint: 'start Proton Mail Bridge and sign in, then check again. If it is already running, it may use another port than 1143: the help shows what to do' },
+  'status-smtp': { name: 'SMTP', title: "Sending through Bridge doesn't work", status: 'fail', help: 'smtp-not-reachable', detail: 'SMTP on 127.0.0.1:1025: connection refused',
+    hint: 'compare the port with the SMTP port Bridge shows (your account → Mailbox details). The help shows how to change it. Only sending needs it: reading and drafts still work' },
+  'status-cert': { name: 'certificate', title: 'Bridge has a new certificate', status: 'fail', help: 'certificate-does-not-match',
     detail: 'Bridge presents 5C:1E:9A:04, but 0B:D8:6F:12 is pinned; the port belongs to C:\\Program Files\\Proton AG\\Proton Mail Bridge\\bridge.exe (signed by Proton AG, in Program Files)',
-    fix: 'Bridge has a new certificate, usually after a reset or reinstall. Set up again to approve it.' },
-  'status-suspect': { name: 'certificate', title: "Bridge's certificate", status: 'fail', help: 'certificate-does-not-match', suspect: true,
+    fix: "This happens when Bridge has been updated, reset or reinstalled. Set up again to approve Bridge's certificate." },
+  'status-suspect': { name: 'certificate', title: 'This may not be Proton Mail Bridge', status: 'fail', help: 'certificate-does-not-match', suspect: true,
     detail: 'Bridge presents 5C:1E:9A:04, but 0B:D8:6F:12 is pinned; the port belongs to C:\\Users\\alice\\Downloads\\bridge.exe (signed, but not by Proton AG, outside Program Files)',
-    fix: "Another program may be posing as Proton Mail Bridge. This check couldn't confirm that it is Bridge, so don't type your Bridge password until you know. If you have just reset or reinstalled Bridge yourself, you can set up again." },
-  'status-login': { name: 'login', title: 'Signing in to Bridge', status: 'fail', help: 'login-failed', detail: 'login refused by Proton Mail Bridge for alice@example.com',
+    fix: "Another program may be posing as Proton Mail Bridge. This check couldn't confirm that it is Bridge, so don't type your Bridge password until you know. If you have just updated, reset or reinstalled Bridge yourself, you can set up again." },
+  'status-login': { name: 'login', title: "Bridge didn't accept the sign-in", status: 'fail', help: 'login-failed', detail: 'login refused by Proton Mail Bridge for alice@example.com',
     fix: "Bridge didn't accept the saved password, usually because it changed when Bridge was reset. Set up again with the password Bridge shows now: open your account in Bridge and choose Mailbox details." },
 }[window.__case];
 window.__pmcp = (id, method, args) => {
@@ -57,7 +61,7 @@ window.__pmcp = (id, method, args) => {
       store: 'Windows Credential Manager', canVerifyOwner: true, accent: {}, consent, consentText: window.__consentText,
       exe: 'C:\\Program Files\\proton-mail-mcp\\proton-mail-mcp.exe',
       clients: [{ name: 'Claude Desktop', registered: false }, { name: 'Claude Code', registered: false }] }); break;
-    case 'runCheck': reply(failing ? { failed: true, steps: [...base, failing] } : { failed: false, steps: [
+    case 'runCheck': reply(failing ? { failed: true, steps: [...(window.__case === 'status-down' ? base.slice(0, 1) : base), failing] } : { failed: false, steps: [
       { name: 'settings', title: 'Settings', status: 'ok', detail: 'config.json and the saved password' },
       { name: 'bridge', title: 'Proton Mail Bridge', status: 'ok', detail: '127.0.0.1:1143 answers' },
       { name: 'cert', title: 'Certificate', status: 'ok', detail: 'matches the pinned one' },

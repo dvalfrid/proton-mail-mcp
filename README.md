@@ -83,7 +83,7 @@ The tools that change messages take a folder, 1 to 50 `uids` from that folder an
 - **Settings** shows your answer to [where your mail goes](#where-your-mail-goes), with *Withdraw…*, and changes the options (see [Options in config.json](#options-in-configjson)) with switches that are saved at once. Switching sending on asks you to confirm first.
 - **About** shows the version and what Claude can do. *Check for updates* asks GitHub whether a newer version exists, only when you click, and links to its release page; nothing is downloaded. *All tools, setup again, and technical details* opens every tool by group (as Claude's `about` lists them) and the path of the program Claude starts.
 
-It opens on Status when a check fails, otherwise on Settings. *Set up again* (on Status, and under About's details) runs the setup steps again, after a Bridge reset or a new Bridge password. It needs Microsoft Edge WebView2, which Windows 11 has; without it, it opens the terminal setup instead. macOS and Linux get it later ([#91](https://github.com/dvalfrid/proton-mail-mcp/issues/91)).
+It opens on Status when a check fails, otherwise on Settings. *Set up again* (on Status, and under About's details) runs the setup steps again, when Bridge has a new certificate or a new password. It needs Microsoft Edge WebView2, which Windows 11 has; without it, it opens the terminal setup instead. macOS and Linux get it later ([#91](https://github.com/dvalfrid/proton-mail-mcp/issues/91)).
 
 Put the program somewhere permanent, for example `C:\Tools\proton-mail-mcp\` (Windows) or `~/bin` (macOS/Linux). Build it with `./tools/task.ps1 build`, or download a release. Then, with Proton Mail Bridge running and signed in, run in a terminal:
 
@@ -101,7 +101,7 @@ It works the same on Windows, macOS and Linux:
 6. **Offers to register the server** in Claude Code (`claude mcp add --scope user`) and Claude Desktop. It merges into Claude Desktop's config with a backup, and never puts the password there.
 7. **Runs `check`.**
 
-Bridge on another port: `proton-mail-mcp setup -imap-port 1144 -smtp-port 1026`. Nothing is saved unless the login works. Run setup again after you reset or reinstall Bridge.
+Bridge on another port: `proton-mail-mcp setup -imap-port 1144 -smtp-port 1026`. Nothing is saved unless the login works. Run setup again when Bridge has a new certificate: after the update to Bridge 3.27.3 on Windows, or after you reset or reinstall Bridge.
 
 ### Where your mail goes
 
