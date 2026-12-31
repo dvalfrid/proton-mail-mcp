@@ -95,7 +95,7 @@ func TestFailures(t *testing.T) {
 		}, "Bridge reachable", "start Proton Mail Bridge"},
 		{"not Bridge", func(t *testing.T, b *testutil.Bridge, in *Input) {
 			in.Config.IMAPPort = port(t, b.Addr()) // the plain IMAP server, without Bridge's greeting
-		}, "is Proton Mail Bridge", "another program"},
+		}, "is Proton Mail Bridge", "the IMAP port Bridge shows"},
 		{"certificate changed", func(t *testing.T, _ *testutil.Bridge, in *Input) {
 			in.Config.CertFile = testutil.NewIMAPServer(t).CertFile(t) // another server's certificate
 		}, "certificate", "posing as Proton Mail Bridge"},
@@ -109,7 +109,7 @@ func TestFailures(t *testing.T) {
 			}
 			in.Config.SMTPPort = port(t, ln.Addr().String())
 			_ = ln.Close()
-		}, "SMTP", config.EnvSMTPPort},
+		}, "SMTP", "the SMTP port Bridge shows"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -124,6 +124,11 @@ func TestFailures(t *testing.T) {
 			// The Status page shows the title, the hint and the help link.
 			if s.Title == "" || s.Hint == "" || s.Help == help.Troubleshoot {
 				t.Errorf("%s has no title, hint or help section: %+v", tt.step, s)
+			}
+			// The title says what is wrong, not what should have been right,
+			// and nothing the window can't do is advised (issue #241).
+			if s.Title == titles[s.Name] || strings.Contains(s.Hint, "PROTON_BRIDGE_") {
+				t.Errorf("%s: title %q, hint %q", tt.step, s.Title, s.Hint)
 			}
 			if !Failed(steps) {
 				t.Error("Failed() = false")
@@ -267,8 +272,26 @@ func TestCertificateNotLikeBridges(t *testing.T) {
 		return bridge.Owner{Path: "bridge.exe", Signed: true, Proton: true, ProtectedDir: true}, nil
 	}
 	other := &x509.Certificate{Subject: pkix.Name{CommonName: "127.0.0.1", Organization: []string{"Someone Else"}}}
-	if s := certificateStep(in, other, "changed", "New."); !s.Suspect {
+	if s := certificateStep(in, other, "changed", "New", "Why."); !s.Suspect {
 		t.Errorf("step = %+v", s)
+	}
+}
+
+// Bridge 3.27.3 on Windows makes itself a new certificate with another name:
+// it is still Bridge, but only when the program on the port is (issue #240).
+func TestCertificateFromBridgeUpdate(t *testing.T) {
+	t.Parallel()
+	_, in := setup(t)
+	name := pkix.Name{CommonName: "Proton Mail Bridge", Organization: []string{"Proton AG"}, OrganizationalUnit: []string{"Proton Mail"}}
+	served := &x509.Certificate{Subject: name, Issuer: name}
+	for _, proton := range []bool{true, false} {
+		in.PortOwner = func(int) (bridge.Owner, error) {
+			return bridge.Owner{Path: filepath.Join("bridge-v3", "updates", "3.27.3", "bridge.exe"), Signed: true, Proton: proton, UpdateDir: true}, nil
+		}
+		s := certificateStep(in, served, "changed", "Bridge has a new certificate", "Why.")
+		if s.Suspect == proton || (s.Title == "Bridge has a new certificate") != proton {
+			t.Errorf("signed by Proton %v: step = %+v", proton, s)
+		}
 	}
 }
 

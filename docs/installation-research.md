@@ -75,6 +75,12 @@ Researched 2026-11-11. Scope: facts needed for a cross-platform `setup` wizard, 
 
 ### A4. Regeneration and lifetime
 
+> **Changed in Bridge 3.27.3 (2026-12-18), on Windows only.** Read in source and seen on a real Bridge, 2026-12-31. The rest of A3 and A4 describes 3.27.2, and still holds on macOS and Linux.
+>
+> - **Every Windows user gets a new certificate once, with the update.** Bridge no longer serves the certificate in the vault. It keeps one in `%LOCALAPPDATA%\protonmail\bridge-v3\tls.dat`, encrypted for the Windows user, and makes it at the first start ([tls_windows.go `defaultCertificate`][b-tlswin]; changelog BRIDGE-719). Bridge logs "Creating the Windows mail TLS certificate".
+> - **It has another shape:** `CN=Proton Mail Bridge` instead of `127.0.0.1`, `IsCA: false`, still self-signed for IP `127.0.0.1` and 20 years ([certs/tls.go `GenerateWindowsTLSCertificate`][b-certs3273]). `LooksLikeBridge` accepts both.
+> - **No further change is planned in this code.** `WindowsCertificateMigration` only reminds the user to install the certificate in Windows, and installing it doesn't replace it. After this, a new one is made only if `tls.dat` is missing or damaged. Clearing Bridge's folders leaves the file alone ([locations.go `Clear`][b-locations]), so a factory reset should no longer change the certificate (inferred, not tried). Going back to an older Bridge would bring back the vault's certificate (inferred).
+
 - **Verified in source.** Lifetime **20 years** (`NotAfter = now + 20*365*24h`), `IsCA: true`, `CommonName "127.0.0.1"`, IP SAN `127.0.0.1` ([certs/tls.go L40][b-certs]). **Verified (observed):** notBefore 2026-11-11, notAfter 2046-11-06.
 - **Verified in source.** No renewal path: the "expires soon" check is dead code (A3). The cert changes only when the vault's default data is recreated:
   - new vault (first run, or `vault.enc` deleted);
@@ -83,7 +89,7 @@ Researched 2026-11-11. Scope: facts needed for a cross-platform `setup` wizard, 
   - **Factory reset** (`vault.Reset` → `newDefaultData`) ([settings.go L320][b-settings]);
   - the user imports a custom cert.
 - **Inferred / unconfirmed.** A reinstall that keeps `%APPDATA%\protonmail` keeps the cert; whether the Windows/macOS uninstallers delete that dir is not in the public source. Uninstall + reinstall on a test machine would confirm.
-- Consequence for us: a pinned fingerprint is long-lived, but `check` must say clearly "Bridge's certificate changed (factory reset / reinstall?)" and point to `setup`.
+- Consequence for us: a pinned fingerprint is long-lived, but `check` must say clearly that Bridge's certificate changed (an update, a reset or a reinstall) and point to `setup`.
 
 ### A5. Ports
 
@@ -285,7 +291,7 @@ Researched 2026-11-11. Scope: facts needed for a cross-platform `setup` wizard, 
 ### 2. `check`
 
 Read-only, exit code non-zero on failure, one line per check with a fix hint:
-config present → password in store → TCP to 127.0.0.1:port (refused = "Bridge not running or uses another port") → greeting is Bridge → STARTTLS → **fingerprint equals pin** (else "certificate changed: factory reset or reinstall? rerun setup") → LOGIN ok → SMTP banner + STARTTLS + same cert → (Windows) port owner/signer advisory → Claude registrations found. The server at startup runs the same checks and logs one clear slog error. No message content is touched.
+config present → password in store → TCP to 127.0.0.1:port (refused = "Bridge not running or uses another port") → greeting is Bridge → STARTTLS → **fingerprint equals pin** (else "certificate changed: update, reset or reinstall? rerun setup") → LOGIN ok → SMTP banner + STARTTLS + same cert → (Windows) port owner/signer advisory → Claude registrations found. The server at startup runs the same checks and logs one clear slog error. No message content is touched.
 
 ### 3. Packaging
 
@@ -341,6 +347,9 @@ Source code (commit-pinned):
 [b-vault]: https://github.com/ProtonMail/proton-bridge/blob/36d7b6a63256bbf4cf0b3fba9bb7854db32abff2/internal/vault/vault.go#L64
 [b-vaulthelper]: https://github.com/ProtonMail/proton-bridge/blob/36d7b6a63256bbf4cf0b3fba9bb7854db32abff2/internal/vault/helper.go#L29
 [b-appvault]: https://github.com/ProtonMail/proton-bridge/blob/36d7b6a63256bbf4cf0b3fba9bb7854db32abff2/internal/app/vault.go#L78
+[b-tlswin]: https://github.com/ProtonMail/proton-bridge/blob/4bc8b5de314532a03d5a02fedbed919adb8740eb/internal/bridge/tls_windows.go#L47
+[b-certs3273]: https://github.com/ProtonMail/proton-bridge/blob/4bc8b5de314532a03d5a02fedbed919adb8740eb/internal/certs/tls.go#L77
+[b-locations]: https://github.com/ProtonMail/proton-bridge/blob/4bc8b5de314532a03d5a02fedbed919adb8740eb/internal/locations/locations.go#L282
 [b-certs]: https://github.com/ProtonMail/proton-bridge/blob/36d7b6a63256bbf4cf0b3fba9bb7854db32abff2/internal/certs/tls.go#L40
 [b-vaultcerts]: https://github.com/ProtonMail/proton-bridge/blob/36d7b6a63256bbf4cf0b3fba9bb7854db32abff2/internal/vault/certs.go
 [b-svccert]: https://github.com/ProtonMail/proton-bridge/blob/36d7b6a63256bbf4cf0b3fba9bb7854db32abff2/internal/frontend/grpc/service_cert.go#L63

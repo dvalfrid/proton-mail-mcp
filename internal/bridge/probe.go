@@ -123,14 +123,15 @@ func Fingerprint(cert *x509.Certificate) string {
 
 // LooksLikeBridge reports whether a certificate has the shape of the one
 // Bridge generates: self-signed, issued to Proton AG / Proton Mail for
-// 127.0.0.1 (docs/installation-research.md §B2). Anyone can make such a
-// certificate: this is a sanity check, not proof.
+// 127.0.0.1, or for "Proton Mail Bridge" on Windows from 3.27.3
+// (docs/installation-research.md §A4). Anyone can make such a certificate:
+// this is a sanity check, not proof.
 func LooksLikeBridge(cert *x509.Certificate) bool {
 	s := cert.Subject
 	return cert.Issuer.String() == s.String() &&
 		slices.Contains(s.Organization, "Proton AG") &&
 		slices.Contains(s.OrganizationalUnit, "Proton Mail") &&
-		s.CommonName == "127.0.0.1"
+		(s.CommonName == "127.0.0.1" || s.CommonName == "Proton Mail Bridge")
 }
 
 func dial(ctx context.Context, addr string) (net.Conn, *bufio.Reader, error) {

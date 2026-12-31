@@ -60,18 +60,18 @@ Bridge is running but didn't accept the username or the Bridge password. The Bri
 
 **Message:** "… does not present the pinned Bridge certificate …"
 
-The program on Bridge's port presents a different TLS certificate than the one pinned at setup. Usually Bridge was reinstalled or reset and made a new certificate. It could also be another program on that port, which is why the server refuses to send it the password.
+The program on Bridge's port presents a different TLS certificate than the one pinned at setup. Usually Bridge was updated, reset or reinstalled and has a new certificate: on Windows, the update to Bridge 3.27.3 gives everyone a new one, once. It could also be another program on that port, which is why the server refuses to send it the password.
 
 **Fix:** on Windows, open **Proton Mail MCP** from the Start menu. Its Status page checks which program owns the port:
 
-- **"Bridge has a new certificate …"**: the program is Bridge, signed by Proton AG, in Program Files or in the folder Bridge updates itself into. Choose **Set up again** next to the message to approve the new certificate.
-- **"Another program may be posing as Proton Mail Bridge …"**: it couldn't be confirmed. Don't type your Bridge password yet. *Details* shows which program is on the port. Set up again only if you have just reset or reinstalled Bridge yourself, and the path is where you installed it. An update of Bridge doesn't normally change its certificate. Bridge puts its own updates in `%APPDATA%\protonmail\bridge-v3\updates\<version>\bridge.exe`; if you get this message with that path, the file's signature or the certificate isn't what Bridge's should be.
+- **"Bridge has a new certificate"**: the program is Bridge, signed by Proton AG, in Program Files or in the folder Bridge updates itself into. Choose **Set up again** next to the message to approve the new certificate.
+- **"This may not be Proton Mail Bridge"**: it couldn't be confirmed. Don't type your Bridge password yet. *Details* shows which program is on the port. Set up again only if you have just updated, reset or reinstalled Bridge yourself, and the path is where you installed it. Proton Mail MCP before 0.8.0 shows this warning ("Another program may be posing …") also for the new certificate of Bridge 3.27.3. Bridge puts its own updates in `%APPDATA%\protonmail\bridge-v3\updates\<version>\bridge.exe`; if you get this message with that path, the file's signature or the certificate isn't what Bridge's should be.
 
 *Set up again* only starts setup. It never approves a certificate by itself: setup checks the program again, and asks you unless it is Proton's Bridge in Program Files. It also asks about the update folder, because other programs running as you can change files there. In a terminal, run `proton-mail-mcp check`, then `proton-mail-mcp setup`. macOS and Linux can't tell which program owns the port, so there you always get the second message.
 
 ## Not Proton Mail Bridge
 
-**Check says:** "does not identify itself as Proton Mail Bridge", or a note on *the program on Bridge's port*.
+**Check says:** "Another program is on Bridge's port", "does not identify itself as Proton Mail Bridge", or a note on *the program on Bridge's port*.
 
 Something answers on Bridge's port, but it doesn't greet like Proton Mail Bridge, or (on Windows) the program that owns the port isn't `bridge.exe`, signed by Proton AG, under Program Files or in Bridge's own update folder. The server won't send the Bridge password to a program it can't tell is Bridge.
 
