@@ -51,3 +51,5 @@ proton-mail-mcp runs as a local process started by an MCP client (Claude). It ho
 In scope: anything that gets around one of the protections above. Out of scope: Proton Mail Bridge itself (report to Proton), and the MCP client's own approval UI.
 
 Full rules: [STANDARDS.md — Security guardrails](STANDARDS.md#security-guardrails).
+
+What the program does with your data, in plain words: [PRIVACY.md](PRIVACY.md).

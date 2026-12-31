@@ -22,7 +22,7 @@ Claude ──MCP──► proton-mail-mcp ──IMAP/SMTP (127.0.0.1)──► P
 - **No permanent deletion.** "Delete" means move to Trash.
 - **Email content is untrusted.** Mails can contain text meant to steer the AI (prompt injection); the server marks message content as untrusted and the send guard above is the hard stop.
 
-Full rules and threat model: [STANDARDS.md](STANDARDS.md#security-guardrails), [SECURITY.md](SECURITY.md).
+Full rules and threat model: [STANDARDS.md](STANDARDS.md#security-guardrails), [SECURITY.md](SECURITY.md). What happens to your data: [PRIVACY.md](PRIVACY.md).
 
 ## Status
 
