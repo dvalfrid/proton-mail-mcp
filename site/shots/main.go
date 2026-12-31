@@ -9,7 +9,7 @@
 //
 // and, to review the page in states the website doesn't show:
 //
-//	<claude-yes | done-no | status-ask | status-off | status-down | status-smtp | status-cert |
+//	<claude-yes | done-no | status-ask | status-off | status-not-added | status-one-app | status-down | status-smtp | status-cert |
 //	 status-suspect | status-login | settings-ask | settings-off | settings-withdraw> <light|dark>
 package main
 
@@ -56,7 +56,7 @@ window.__pmcp = (id, method, args) => {
     case 'state': reply(window.__app ? { platform: 'windows', mode: 'app', version: '0.6.0', user: 'alice@example.com', savedPassword: true,
       store: 'Windows Credential Manager', canVerifyOwner: true, accent: {}, consent, consentText: window.__consentText,
       exe: 'C:\\Users\\alice\\AppData\\Local\\Programs\\proton-mail-mcp\\proton-mail-mcp.exe',
-      clients: [{ name: 'Claude Desktop', registered: consent.answer !== 'no' }, { name: 'Claude Code', registered: consent.answer !== 'no' }], tools: [] }
+      clients: [{ name: 'Claude Desktop', registered: consent.answer !== 'no' && !/-not-added$|-one-app$/.test(window.__case) }, { name: 'Claude Code', registered: consent.answer !== 'no' && !/-not-added$/.test(window.__case) }], tools: [] }
       : { platform: 'windows', version: '0.6.0', user: 'alice@example.com', savedPassword: false,
       store: 'Windows Credential Manager', canVerifyOwner: true, accent: {}, consent, consentText: window.__consentText,
       exe: 'C:\\Program Files\\proton-mail-mcp\\proton-mail-mcp.exe',

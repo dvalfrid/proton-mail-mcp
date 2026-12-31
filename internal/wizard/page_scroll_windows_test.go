@@ -55,10 +55,10 @@ addEventListener('load', () => setTimeout(() => {
   window.chrome.webview.postMessage(JSON.stringify(r));
 }, 0));`
 
-// Only the content scrolls, never the page: giving the focus to a switch far
-// down on Settings once moved the menu out of the window (issue #236). It
-// runs the page in WebView2, in the program's own window, which stays hidden.
-func TestFocusNeverMovesThePage(t *testing.T) {
+// runPage runs the page in WebView2, in the program's own window, which stays
+// hidden. script runs before the page's own; runPage returns what it posts.
+func runPage(t *testing.T, script string) string {
+	t.Helper()
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	// WebView2 needs COM on its thread. The program gets it on the main thread
@@ -92,12 +92,18 @@ func TestFocusNeverMovesThePage(t *testing.T) {
 		t.Skip("WebView2 isn't available")
 	}
 	w.wv.Resize()
-	w.wv.Init(focusEverything)
+	w.wv.Init(script)
 	w.wv.NavigateToString(Page)
 	timeout := time.AfterFunc(30*time.Second, func() { w.dispatch(w.close) })
 	defer timeout.Stop()
 	w.loop()
+	return got
+}
 
+// Only the content scrolls, never the page: giving the focus to a switch far
+// down on Settings once moved the menu out of the window (issue #236).
+func TestFocusNeverMovesThePage(t *testing.T) {
+	got := runPage(t, focusEverything)
 	var r struct {
 		Focused, Switches int
 		Moved             []string

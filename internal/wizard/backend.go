@@ -5,7 +5,8 @@
 // The page asks; this package decides. The page can only call the methods
 // in Backend.Call, and the backend enforces the order: the certificate is
 // pinned only when verified or confirmed, nothing is written before the
-// login has worked, and registering needs a saved setup. Once set up, the
+// login has worked, and registering needs a saved setup, from this run or an
+// earlier one. Once set up, the
 // window shows the Status page (runCheck: the same check as
 // `proton-mail-mcp check`), the Settings page (saveSettings writes only the
 // owner's options into a saved setup) and the About page. The password goes
@@ -355,9 +356,10 @@ type RegisterResult struct {
 // register adds the server to the named clients, among the installed ones,
 // or switches them to this copy when they start another. It needs the
 // owner's consent: agree, saved before anything is added, or one given
-// earlier to the same policy (issue #234).
+// earlier to the same policy (issue #234). An earlier setup is enough: the
+// Status page adds the program to Claude without signing in again (#243).
 func (b *Backend) register(names []string, agree bool) ([]RegisterResult, error) {
-	if !b.saved {
+	if !b.saved && (b.prev.User == "" || b.prepErr != nil) {
 		return nil, errOrder
 	}
 	if b.consent().Answer != consentYes {

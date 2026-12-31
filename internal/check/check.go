@@ -321,11 +321,11 @@ func registrationStep(home, configDir, localAppData string) Step {
 	}
 	switch {
 	case len(found) == 0:
-		return Step{Name: "registered in Claude", Title: "Not added to Claude", Status: Advice, Detail: "no Claude Desktop or Claude Code config names a server for proton-mail-mcp", Help: help.NoTools,
-			Hint: setUpAgain + ", or see README → Connecting to Claude"}
+		return Step{Name: "registered in Claude", Title: "Not added to Claude", Status: Advice, Detail: "no Claude Desktop or Claude Code config names a server for proton-mail-mcp, so Claude can't reach your mailbox", Help: help.NoTools,
+			Hint: "in the Proton Mail MCP window choose Add to Claude on the Status page, or run `proton-mail-mcp setup` in a terminal, or see README → Connecting to Claude"}
 	case len(missing) > 0:
-		return Step{Name: "registered in Claude", Title: "Not added everywhere in Claude", Status: Advice, Detail: "in " + strings.Join(found, ", ") + "; not in " + strings.Join(missing, ", "), Help: help.NoTools,
-			Hint: "Claude Desktop may read the config that lacks it: " + setUpAgain + " to add it there"}
+		return Step{Name: "registered in Claude", Title: "Added to Claude, but not everywhere", Status: Advice, Detail: "in " + strings.Join(found, ", ") + "; not in " + strings.Join(missing, ", "), Help: help.NoTools,
+			Hint: "if you want it there too, choose Add next to that app in the Proton Mail MCP window, or run `proton-mail-mcp setup` in a terminal"}
 	}
 	return Step{Name: "registered in Claude", Status: OK, Detail: strings.Join(found, ", ")}
 }

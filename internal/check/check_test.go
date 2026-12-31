@@ -72,6 +72,14 @@ func TestAllGood(t *testing.T) {
 	if s := find(t, steps, "registered in Claude"); s.Status != Advice {
 		t.Errorf("no Claude config: %+v, want advice", s)
 	}
+	// The same as the window's Status page says (issue #243).
+	var out strings.Builder
+	Print(&out, steps)
+	for _, want := range []string{"note  registered in Claude", "Claude can't reach your mailbox", "Add to Claude", "proton-mail-mcp setup"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the terminal check doesn't say %q:\n%s", want, out.String())
+		}
+	}
 }
 
 func TestFailures(t *testing.T) {

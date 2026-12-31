@@ -31,7 +31,7 @@ The server found no settings: no username, Bridge password or pinned certificate
 
 What Claude reads in your mailbox is sent to Anthropic, or to another AI provider you connect. Setup asks whether you agree to that, and until you say yes no tool can read or change your mail. You see the same message after you have withdrawn your answer.
 
-**Fix, if you want Claude to have access:** on Windows, open **Proton Mail MCP** from the Start menu, choose **Settings**, read *Where your mail goes* and choose **I agree**. If it is no longer in Claude, then choose **Set up again** on the Status page. In a terminal, run `proton-mail-mcp settings set consent yes`, read what it says and type `yes`; if the program is no longer in Claude, then run `proton-mail-mcp setup`. Claude can't change the answer for you.
+**Fix, if you want Claude to have access:** on Windows, open **Proton Mail MCP** from the Start menu, choose **Settings**, read *Where your mail goes* and choose **I agree**. If it is no longer in Claude, then choose **Add to Claude…** on the Status page. In a terminal, run `proton-mail-mcp settings set consent yes`, read what it says and type `yes`; if the program is no longer in Claude, then run `proton-mail-mcp setup`. Claude can't change the answer for you.
 
 **Not answered yet:** `proton-mail-mcp check` shows this note if you set up with a version that didn't ask. Claude keeps its access until you answer, in the same place or with `settings set consent yes` or `no`.
 
@@ -138,7 +138,7 @@ A bug: the call hit an unexpected state. The server caught it, so other calls st
 The `proton-mail` tools are missing in Claude, or the server shows as disconnected.
 
 **Fix:**
-1. Check the connection (above); the last step, *Added to Claude*, shows which Claude configs have the server, and the About page lists the Claude apps. If one is missing, run setup again and let it register.
+1. Check the connection (above); the last step, *Added to Claude*, shows which Claude configs have the server, and *Used by* on the Status page lists the Claude apps. If one is missing, choose **Add to Claude…** or **Add** on the Status page, or run `proton-mail-mcp setup` in a terminal. Uninstalling removes the program from Claude, so after installing it again it has to be added again, also when your settings were kept.
 2. Quit Claude Desktop completely (also from the system tray) and start it again; it starts the server only at launch. In Claude Code, start a new session.
 3. Look in the [log](#where-the-logs-are).
 
