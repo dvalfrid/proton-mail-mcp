@@ -111,9 +111,9 @@ func loadWithStore(files func(string) (string, bool), get func(string) (string, 
 	return cfg, err
 }
 
-// Diagnose loads the settings as the server does and runs every step: what
-// `proton-mail-mcp check` prints and the Status page shows.
-func Diagnose(ctx context.Context, envFile, dir string, get func(string) (string, error)) []Step {
-	cfg, where, err := Load(envFile, dir, get)
-	return Run(ctx, Input{Config: cfg, LoadErr: err, SettingsFile: where})
+// Diagnose loads the settings as the server exe does and runs every step:
+// what `proton-mail-mcp check` prints and the Status page shows.
+func Diagnose(ctx context.Context, exe, dir string, get func(string) (string, error)) []Step {
+	cfg, where, err := Load(EnvFile(exe), dir, get)
+	return Run(ctx, Input{Config: cfg, LoadErr: err, SettingsFile: where, Exe: exe})
 }

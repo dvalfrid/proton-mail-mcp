@@ -32,9 +32,9 @@ func port(t *testing.T, addr string) int {
 	return n
 }
 
-// setup returns a fake Bridge and settings that match it, with empty Claude
+// newInput returns a fake Bridge and settings that match it, with empty Claude
 // config dirs.
-func setup(t *testing.T) (*testutil.Bridge, Input) {
+func newInput(t *testing.T) (*testutil.Bridge, Input) {
 	t.Helper()
 	b := testutil.NewBridge(t)
 	cfg := config.Config{
@@ -57,7 +57,7 @@ func find(t *testing.T, steps []Step, name string) Step {
 
 func TestAllGood(t *testing.T) {
 	t.Parallel()
-	_, in := setup(t)
+	_, in := newInput(t)
 	steps := Run(context.Background(), in)
 	if Failed(steps) {
 		var out bytes.Buffer
@@ -75,7 +75,7 @@ func TestAllGood(t *testing.T) {
 	// The same as the window's Status page says (issue #243).
 	var out strings.Builder
 	Print(&out, steps)
-	for _, want := range []string{"note  registered in Claude", "Claude can't reach your mailbox", "Add to Claude", "proton-mail-mcp setup"} {
+	for _, want := range []string{"note  registered in Claude", "Claude can't reach your mailbox", "add it to a Claude app on the Status page", "proton-mail-mcp setup"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the terminal check doesn't say %q:\n%s", want, out.String())
 		}
@@ -122,7 +122,7 @@ func TestFailures(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			b, in := setup(t)
+			b, in := newInput(t)
 			tt.change(t, b, &in)
 			steps := Run(context.Background(), in)
 			s := find(t, steps, tt.step)
@@ -149,7 +149,7 @@ func TestFailures(t *testing.T) {
 func TestReportHasNoSecrets(t *testing.T) {
 	t.Parallel()
 	for _, pw := range []string{testutil.Password, "wrong-password-7c2e"} {
-		_, in := setup(t)
+		_, in := newInput(t)
 		in.Config.Password = config.Secret(pw)
 		var out bytes.Buffer
 		Print(&out, Run(context.Background(), in))
@@ -161,7 +161,7 @@ func TestReportHasNoSecrets(t *testing.T) {
 
 func TestRegistrationFound(t *testing.T) {
 	t.Parallel()
-	_, in := setup(t)
+	_, in := newInput(t)
 	desktop := filepath.Join(in.ConfigDir, "Claude", "claude_desktop_config.json")
 	if err := os.MkdirAll(filepath.Dir(desktop), 0o700); err != nil {
 		t.Fatal(err)
@@ -170,7 +170,7 @@ func TestRegistrationFound(t *testing.T) {
 	if err := os.WriteFile(desktop, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if s := registrationStep(in.HomeDir, in.ConfigDir, in.LocalAppData); s.Status != OK || !strings.Contains(s.Detail, "claude_desktop_config.json") {
+	if s := RegistrationStep(FindRegistrations(in.HomeDir, in.ConfigDir, in.LocalAppData), ""); s.Status != OK || !strings.Contains(s.Detail, "claude_desktop_config.json") {
 		t.Errorf("registration = %+v", s)
 	}
 }
@@ -179,7 +179,7 @@ func TestRegistrationFound(t *testing.T) {
 // a note, not ok: Desktop may read exactly that config (issue #42).
 func TestRegistrationMissingInDesktop(t *testing.T) {
 	t.Parallel()
-	_, in := setup(t)
+	_, in := newInput(t)
 	code := `{"mcpServers": {"proton-mail": {"command": "/opt/proton-mail-mcp"}}}`
 	if err := os.WriteFile(filepath.Join(in.HomeDir, ".claude.json"), []byte(code), 0o600); err != nil {
 		t.Fatal(err)
@@ -191,15 +191,54 @@ func TestRegistrationMissingInDesktop(t *testing.T) {
 	if err := os.WriteFile(desktop, []byte(`{"preferences": {}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := registrationStep(in.HomeDir, in.ConfigDir, in.LocalAppData)
+	s := RegistrationStep(FindRegistrations(in.HomeDir, in.ConfigDir, in.LocalAppData), "")
 	if s.Status != Advice || !strings.Contains(s.Detail, "not in "+desktop) {
 		t.Errorf("registration = %+v", s)
 	}
 }
 
+// Two Claude Desktop config folders, and only one has the server: the app may
+// read the other, so the check says so (issue #42). One that the owner left
+// out of another app is only a choice.
+func TestRegistrationInOneOfTwoDesktopFolders(t *testing.T) {
+	t.Parallel()
+	const code, a, b = "Claude Code", "Claude Desktop", "Claude Desktop (Microsoft Store)"
+	found := func(client string) []Registration {
+		return []Registration{{Client: client, Where: client + ".json", Command: "/opt/proton-mail-mcp"}}
+	}
+	const warning = "may read the one that lacks it"
+	if s := RegistrationStep(Registrations{Found: found(a), Missing: []string{b}}, "/opt/proton-mail-mcp"); s.Status != Advice || !strings.Contains(s.Hint, warning) {
+		t.Errorf("in one of two Desktop folders: %+v", s)
+	}
+	if s := RegistrationStep(Registrations{Found: found(code), Missing: []string{a}}, "/opt/proton-mail-mcp"); s.Status != Advice || strings.Contains(s.Hint, warning) {
+		t.Errorf("in Claude Code, not in Desktop: %+v", s)
+	}
+}
+
+// The check tells this copy from another, as the window does.
+func TestRegistrationOfAnotherCopy(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	exe, link, other := filepath.Join(dir, "proton-mail-mcp"), filepath.Join(dir, "link"), filepath.Join(dir, "other-proton-mail-mcp")
+	for _, f := range []string{exe, other} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Link(exe, link); err != nil {
+		t.Fatal(err)
+	}
+	for command, want := range map[string]Status{exe: OK, link: OK, other: Advice} {
+		s := RegistrationStep(Registrations{Found: []Registration{{Client: "Claude Code", Where: "x.json", Command: command}}}, exe)
+		if s.Status != want || (want == Advice && (s.Title != "Claude starts another copy" || !strings.Contains(s.Detail, other))) {
+			t.Errorf("%s: %+v", command, s)
+		}
+	}
+}
+
 func TestStartup(t *testing.T) {
 	t.Parallel()
-	b, in := setup(t)
+	b, in := newInput(t)
 	if err := Startup(context.Background(), in.Config); err != nil {
 		t.Errorf("good Bridge: %v", err)
 	}
@@ -253,7 +292,7 @@ func TestSetUpAgainAsTheFix(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, in := setup(t)
+			_, in := newInput(t)
 			in.PortOwner = func(int) (bridge.Owner, error) { return tt.owner, tt.err }
 			good := in.Config.CertFile
 			for _, pin := range []string{testutil.NewIMAPServer(t).CertFile(t), filepath.Join(t.TempDir(), "missing.pem")} {
@@ -275,7 +314,7 @@ func TestSetUpAgainAsTheFix(t *testing.T) {
 // not offered setup as the plain fix: the certificate counts too.
 func TestCertificateNotLikeBridges(t *testing.T) {
 	t.Parallel()
-	_, in := setup(t)
+	_, in := newInput(t)
 	in.PortOwner = func(int) (bridge.Owner, error) {
 		return bridge.Owner{Path: "bridge.exe", Signed: true, Proton: true, ProtectedDir: true}, nil
 	}
@@ -289,7 +328,7 @@ func TestCertificateNotLikeBridges(t *testing.T) {
 // it is still Bridge, but only when the program on the port is (issue #240).
 func TestCertificateFromBridgeUpdate(t *testing.T) {
 	t.Parallel()
-	_, in := setup(t)
+	_, in := newInput(t)
 	name := pkix.Name{CommonName: "Proton Mail Bridge", Organization: []string{"Proton AG"}, OrganizationalUnit: []string{"Proton Mail"}}
 	served := &x509.Certificate{Subject: name, Issuer: name}
 	for _, proton := range []bool{true, false} {
@@ -307,7 +346,7 @@ func TestCertificateFromBridgeUpdate(t *testing.T) {
 // answer, on every system (macOS and Linux have no window that asks).
 func TestConsentUnanswered(t *testing.T) {
 	t.Parallel()
-	_, in := setup(t)
+	_, in := newInput(t)
 	in.Config.ConsentUnanswered = true
 	steps := Run(context.Background(), in)
 	if s := find(t, steps, "access"); s.Status != Advice || !strings.Contains(s.Hint, "settings set consent yes") || Failed(steps) {
@@ -318,7 +357,7 @@ func TestConsentUnanswered(t *testing.T) {
 // Without consent the check says so, as advice: the connection isn't broken.
 func TestAccessOff(t *testing.T) {
 	t.Parallel()
-	_, in := setup(t)
+	_, in := newInput(t)
 	in.Config.AccessOff = true
 	steps := Run(context.Background(), in)
 	if s := find(t, steps, "access"); s.Status != Advice || s.Hint == "" || s.Help != help.NoConsent || Failed(steps) {

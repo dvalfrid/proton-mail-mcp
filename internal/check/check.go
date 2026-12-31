@@ -7,14 +7,12 @@ package check
 import (
 	"context"
 	"crypto/x509"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -88,6 +86,7 @@ type Input struct {
 	LoadErr      error
 	SettingsFile string // where settings were looked for, for the hint
 	Logger       *slog.Logger
+	Exe          string // this copy of the server; empty when unknown
 	// HomeDir, ConfigDir and LocalAppData locate the Claude client configs;
 	// empty means the user's own.
 	HomeDir, ConfigDir, LocalAppData string
@@ -182,7 +181,7 @@ func Run(ctx context.Context, in Input) []Step {
 	if s, ok := ownerStep(in); ok {
 		add(s)
 	}
-	add(registrationStep(in.HomeDir, in.ConfigDir, in.LocalAppData))
+	add(RegistrationStep(FindRegistrations(in.HomeDir, in.ConfigDir, in.LocalAppData), in.Exe))
 	return steps
 }
 
@@ -285,78 +284,6 @@ func ownerStep(in Input) (Step, bool) {
 	}
 	return Step{Name: "port owner", Status: Advice, Detail: o.Describe(), Help: help.NotBridge,
 		Hint: "expected Proton Mail Bridge's bridge.exe, signed by Proton AG, under Program Files or in Bridge's own update folder; check what this program is"}, true
-}
-
-// registrationStep looks for the server in the Claude clients' configs. It
-// only reports where it is registered; it changes nothing.
-func registrationStep(home, configDir, localAppData string) Step {
-	var err error
-	if home == "" {
-		if home, err = os.UserHomeDir(); err != nil {
-			return Step{Name: "registered in Claude", Status: Advice, Detail: err.Error()}
-		}
-	}
-	if configDir == "" {
-		if configDir, err = os.UserConfigDir(); err != nil {
-			return Step{Name: "registered in Claude", Status: Advice, Detail: err.Error()}
-		}
-	}
-	if localAppData == "" {
-		localAppData = os.Getenv("LOCALAPPDATA")
-	}
-	var found, missing []string
-	if p := filepath.Join(home, ".claude.json"); registeredIn(p) { // Claude Code, user and local scope
-		found = append(found, p)
-	}
-	// A Claude Desktop config that exists but lacks the server is reported:
-	// registered in one Desktop config is not registered in the one the app
-	// reads (issue #42).
-	for _, d := range config.ClaudeDesktopConfigs(configDir, localAppData) {
-		switch {
-		case registeredIn(d.Path):
-			found = append(found, d.Path)
-		case exists(d.Path):
-			missing = append(missing, d.Path)
-		}
-	}
-	switch {
-	case len(found) == 0:
-		return Step{Name: "registered in Claude", Title: "Not added to Claude", Status: Advice, Detail: "no Claude Desktop or Claude Code config names a server for proton-mail-mcp, so Claude can't reach your mailbox", Help: help.NoTools,
-			Hint: "in the Proton Mail MCP window choose Add to Claude on the Status page, or run `proton-mail-mcp setup` in a terminal, or see README → Connecting to Claude"}
-	case len(missing) > 0:
-		return Step{Name: "registered in Claude", Title: "Added to Claude, but not everywhere", Status: Advice, Detail: "in " + strings.Join(found, ", ") + "; not in " + strings.Join(missing, ", "), Help: help.NoTools,
-			Hint: "if you want it there too, choose Add next to that app in the Proton Mail MCP window, or run `proton-mail-mcp setup` in a terminal"}
-	}
-	return Step{Name: "registered in Claude", Status: OK, Detail: strings.Join(found, ", ")}
-}
-
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
-
-// registeredIn reports whether a client config lists a server whose command
-// is proton-mail-mcp. Only mcpServers is read; the rest of the file is not
-// looked at.
-func registeredIn(path string) bool {
-	data, err := os.ReadFile(path) //nolint:gosec // G304: the user's own Claude config, read-only
-	if err != nil {
-		return false
-	}
-	var cfg struct {
-		MCPServers map[string]struct {
-			Command string `json:"command"`
-		} `json:"mcpServers"`
-	}
-	if json.Unmarshal(data, &cfg) != nil {
-		return false
-	}
-	for _, s := range cfg.MCPServers {
-		if strings.Contains(strings.ToLower(filepath.Base(s.Command)), "proton-mail-mcp") {
-			return true
-		}
-	}
-	return false
 }
 
 // Failed reports whether any step failed.

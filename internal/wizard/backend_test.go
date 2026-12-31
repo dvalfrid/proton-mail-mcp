@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/dvalfrid/proton-mail-mcp/internal/bridge"
+	"github.com/dvalfrid/proton-mail-mcp/internal/check"
 	"github.com/dvalfrid/proton-mail-mcp/internal/config"
 	"github.com/dvalfrid/proton-mail-mcp/internal/keystore"
 	"github.com/dvalfrid/proton-mail-mcp/internal/setup"
@@ -86,6 +87,7 @@ func newFixture(t *testing.T, verified bool) *fixture {
 		Installed: func() (string, bool) { return "", false },
 	}
 	f.b = New(f.o, "test", Accent{}, func(u string) error { f.opened = append(f.opened, u); return nil }, nil)
+	f.b.find = func() check.Registrations { return check.Registrations{} } // never this computer's own Claude
 	return f
 }
 

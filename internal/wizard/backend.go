@@ -15,7 +15,6 @@
 package wizard
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,6 +26,7 @@ import (
 
 	"github.com/dvalfrid/proton-mail-mcp/internal/bridge"
 	"github.com/dvalfrid/proton-mail-mcp/internal/catalog"
+	"github.com/dvalfrid/proton-mail-mcp/internal/check"
 	"github.com/dvalfrid/proton-mail-mcp/internal/config"
 	"github.com/dvalfrid/proton-mail-mcp/internal/fetch"
 	"github.com/dvalfrid/proton-mail-mcp/internal/help"
@@ -64,6 +64,8 @@ type Backend struct {
 	settingsOnly bool                               // open on the Settings page, without checking first
 	pickFolder   func(start string) (string, error) // the native folder picker; nil in tests
 
+	find func() check.Registrations // the Claude apps' configs; replaced in tests
+
 	updates    update.Lister // GitHub's latest release, or the list for the test channel, asked only on the owner's click
 	releaseURL string        // the release page the last update check found
 }
@@ -78,7 +80,8 @@ type Accent struct {
 // New returns a backend for o. open opens a URL in the browser and quit
 // closes the window; either may be nil in tests.
 func New(o setup.Options, version string, accent Accent, open func(string) error, quit func()) *Backend {
-	b := &Backend{o: o, version: version, accent: accent, open: open, quit: quit, updates: fetch.New(0)}
+	b := &Backend{o: o, version: version, accent: accent, open: open, quit: quit, updates: fetch.New(0),
+		find: func() check.Registrations { return check.FindRegistrations("", "", "") }}
 	b.prev, b.prepErr = b.o.Prepare()
 	return b
 }
@@ -188,11 +191,14 @@ type ClientState struct {
 	Name       string `json:"name"`
 	Registered bool   `json:"registered"`      // it starts this copy
 	Other      string `json:"other,omitempty"` // it starts another copy: this one (issue #103)
+	// Manual: its config has the server, but this window can't change it, as
+	// when `claude` isn't on PATH.
+	Manual bool `json:"manual,omitempty"`
 }
 
 func (b *Backend) state() State {
 	s := State{Platform: runtime.GOOS, Version: b.version, User: b.prev.User, Store: storeName(), CanVerifyOwner: setup.CanVerifyOwner(),
-		Accent: b.accent, Exe: b.o.Exe, Clients: []ClientState{}, Mode: "setup", Tools: catalog.Groups,
+		Accent: b.accent, Exe: b.o.Exe, Mode: "setup", Tools: catalog.Groups,
 		Consent: b.consent(), ConsentText: setup.ConsentText}
 	if b.settingsOnly {
 		s.Start = "settings"
@@ -207,19 +213,7 @@ func (b *Backend) state() State {
 	if b.prepErr != nil {
 		s.Error = "The earlier settings could not be read: " + b.prepErr.Error()
 	}
-	for _, c := range b.o.Clients {
-		if c.Available() {
-			cs := ClientState{Name: c.Name()}
-			if cmd, ok := c.Registration(); ok {
-				if setup.SameExe(cmd, b.o.Exe) {
-					cs.Registered = true
-				} else {
-					cs.Other = cmp.Or(cmd, "another program")
-				}
-			}
-			s.Clients = append(s.Clients, cs)
-		}
-	}
+	s.Clients, _ = b.clients()
 	return s
 }
 
