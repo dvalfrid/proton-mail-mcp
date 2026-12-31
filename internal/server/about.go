@@ -47,6 +47,13 @@ func registerAboutTool(s *mcp.Server, version string, m *mail.Client, settings [
 			"Use it when the owner asks which version they have, whether the connection to Proton Mail works, or what the tools can do. No internet; does not touch the mailbox.",
 		Annotations: readOnly("About Proton Mail MCP"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ AboutInput) (*mcp.CallToolResult, AboutOutput, error) {
+		if err, off := ctx.Value(noAccess{}).(error); off {
+			// The settings hold label names and folder paths, and the login is
+			// to the mailbox: not without the owner's consent (issue #234).
+			out := aboutOutput(version, nil)
+			out.Bridge = "Not checked: " + err.Error()
+			return nil, out, nil
+		}
 		out := aboutOutput(version, settings)
 		out.Bridge = bridgeState(ctx, m)
 		return nil, out, nil

@@ -22,6 +22,10 @@ type StatusStep struct {
 	Detail string `json:"detail"`
 	Hint   string `json:"hint,omitempty"`
 	Help   string `json:"help,omitempty"` // a troubleshooting topic, for openLink "help:<topic>"
+	// Fix is set when setting up again is the fix: the page shows it, with a
+	// Set up again button, in place of Hint. The button only starts setup.
+	Fix     string `json:"fix,omitempty"`
+	Suspect bool   `json:"suspect,omitempty"` // warn first; the button is not the obvious choice
 }
 
 var statusNames = map[check.Status]string{check.OK: "ok", check.Fail: "fail", check.Advice: "advice"}
@@ -39,7 +43,7 @@ func statusResult(steps []check.Step) StatusResult {
 	for _, s := range steps {
 		st := StatusStep{Name: s.Name, Title: s.Title, Status: statusNames[s.Status], Detail: s.Detail}
 		if s.Status != check.OK {
-			st.Hint = s.Hint
+			st.Hint, st.Fix, st.Suspect = s.Hint, s.Fix, s.Suspect
 			if s.Help != help.Troubleshoot {
 				st.Help = string(s.Help)
 			}

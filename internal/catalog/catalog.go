@@ -46,7 +46,7 @@ var Groups = []Group{
 		{"update_draft", "Replace a draft with a new version; the old one goes to Trash."},
 	}},
 	{"Send (off unless you switch it on)", []Tool{
-		{"send_draft", "Send a draft you have seen, when you ask; Claude asks you first. At most 10 per run."},
+		{"send_draft", "Send a draft, when you ask. Off until you switch it on; Claude is told to send only a draft you have seen. At most 10 per run."},
 	}},
 	{"Files", []Tool{
 		{"save_attachment", "Save an attachment into the attachment folder, without opening it."},

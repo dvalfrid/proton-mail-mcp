@@ -8,6 +8,7 @@ type Topic string
 // The sections an error can point to.
 const (
 	NotSetUp     Topic = "not-set-up"
+	NoConsent    Topic = "claude-has-no-access"
 	BridgeDown   Topic = "bridge-not-running"
 	LoginFailed  Topic = "login-failed"
 	Certificate  Topic = "certificate-does-not-match"
@@ -24,7 +25,7 @@ const (
 )
 
 // Topics are all the topics, for the test.
-var Topics = []Topic{NotSetUp, BridgeDown, LoginFailed, Certificate, NotBridge, SMTP, Timeout, Renumbered, ChangeFailed, ChangeLimit, Internal, NoTools, Logs}
+var Topics = []Topic{NotSetUp, NoConsent, BridgeDown, LoginFailed, Certificate, NotBridge, SMTP, Timeout, Renumbered, ChangeFailed, ChangeLimit, Internal, NoTools, Logs}
 
 const page = "https://github.com/dvalfrid/proton-mail-mcp/blob/main/docs/troubleshooting.md"
 

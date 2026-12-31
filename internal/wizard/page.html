@@ -165,6 +165,11 @@ h3 { font-size: var(--fs); font-weight: 600; margin: 18px 0 8px; }
 .infobar { display: flex; gap: 12px; padding: 12px 16px; background: var(--warn-bg); }
 .infobar .buttons { display: flex; gap: 8px; margin-top: 10px; }
 .app { display: flex; align-items: center; gap: 16px; padding: 18px 20px; }
+.consent { margin-bottom: 18px; padding: 14px 16px; user-select: text; }
+.consent p { margin-bottom: 8px; }
+.consent .check { margin-top: 12px; font-weight: 500; }
+.fix.suspect { background: var(--warn-bg) !important; }
+.fix .buttons { display: flex; flex-direction: column; gap: 8px; flex: none; }
 .bigicon svg { width: 56px; height: 56px; display: block; }
 .pill { display: inline-block; font-size: var(--fs-small); font-weight: 400; padding: 0 8px; border-radius: 10px; vertical-align: 2px; margin-left: 6px;
   background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
@@ -241,13 +246,14 @@ const S = {
   settings: null, savingSettings: false, settingsSaved: false, settingsError: '',
   view: null, status: null, checking: false, fromApp: false,
   update: null, checkingUpdate: false, askSend: false, detailsOpen: undefined, aboutMore: false,
+  agree: false, askWithdraw: false, savingConsent: false, consentNote: '', consentError: '',
 };
 
 // ---- Steps ----
 function stepWelcome() {
   return `<div class="appicon">${ICON()}</div><h1>Set up Proton Mail MCP</h1>
     <p class="lead">Lets Claude read, organise and draft your Proton Mail, through Proton Mail Bridge on this computer. It takes about a minute.</p>
-    <ol class="bullets"><li><span class="num">1</span>Find Proton Mail Bridge</li><li><span class="num">2</span>Sign in with your Bridge password</li><li><span class="num">3</span>Add it to Claude</li></ol>
+    <ol class="bullets"><li><span class="num">1</span>Find Proton Mail Bridge</li><li><span class="num">2</span>Sign in with your Bridge password</li><li><span class="num">3</span>Say yes to what Claude reads, and add it to Claude</li></ol>
     <p class="small">You need Proton Mail Bridge installed and signed in. <a data-link="bridge" tabindex="0">Get Bridge</a></p>
     ${S.state?.error ? banner('warn', 'Your earlier settings could not be read', esc(S.state.error) + ' Setup will write new ones.') : ''}`;
 }
@@ -271,7 +277,8 @@ function stepBridge() {
   if (b.error) return head + banner('error', "Bridge's certificate can't be trusted", esc(b.error)) + `<button class="btn" id="retry">Try again</button>`;
 
   let rows = row(I.ok(), 'ok', 'Bridge answers', `Proton Mail Bridge on ${esc(b.addr)}`);
-  if (b.verified) rows += row(I.ok(), 'ok', "It is Proton's own Bridge", `The port belongs to a validly signed bridge.exe in Program Files: <span class="mono">${esc(b.ownerPath)}</span>`);
+  if (b.verified) rows += row(I.ok(), 'ok', "It is Proton's own Bridge", `The port belongs to a bridge.exe signed by Proton AG, in Program Files: <span class="mono">${esc(b.ownerPath)}</span>`);
+  else if (b.updated) rows += row(I.ok(), 'ok', 'It is signed by Proton AG', `It runs from the folder Bridge updates itself into: <span class="mono">${esc(b.ownerPath)}</span>`);
   else rows += row(I.warn, 'warnc', "Couldn't confirm the program on the port", b.ownerKnown ? `<span class="mono">${esc(b.ownerPath)}</span>` : 'This computer can\'t tell which program holds the port.');
   if (!b.looksLikeBridge) rows += row(I.warn, 'warnc', "The certificate isn't the kind Bridge makes");
   if (b.smtpProblem) rows += row(I.warn, 'warnc', 'SMTP could not be checked', esc(b.smtpProblem) + '. Reading mail works without it.');
@@ -279,8 +286,9 @@ function stepBridge() {
 
   const confirm = b.verified ? '' : `<div class="banner warn" style="margin-top:14px"><span class="icon warnc">${I.warn}</span><div class="text">
       <div><b>Is this your Proton Mail Bridge?</b></div>
-      <div style="margin-bottom:10px">Setup couldn't confirm that the program on the port is Proton Mail Bridge as you installed it.
-      Only confirm if Bridge is running and signed in on this computer${b.ownerKnown ? ', and the path above is where you installed it' : ''}.</div>
+      <div style="margin-bottom:10px">${b.updated ? `The program is signed by Proton, but other programs on this computer can change files in its update folder, so setup asks you.
+      Confirm if Bridge is running and signed in on this computer.` : `Setup couldn't confirm that the program on the port is Proton Mail Bridge as you installed it.
+      Only confirm if Bridge is running and signed in on this computer${b.ownerKnown ? ', and the path above is where you installed it' : ''}.`}</div>
       <label class="check"><input type="checkbox" id="confirm" ${S.confirmed ? 'checked' : ''}> Yes, this is my Proton Mail Bridge</label></div></div>`;
   return head + `<div class="card rows">${rows}</div>${confirm}
     <details><summary>Certificate details</summary><p class="small mono" style="margin-top:8px">SHA-256 ${esc(b.fingerprint)}</p></details>`;
@@ -311,27 +319,49 @@ function stepAccount() {
     ${S.signing ? `<div class="busy small">${I.spin} Signing in to Bridge…</div>` : ''}`;
 }
 
+// What the owner agrees to (issue #234): the same words as in the terminal.
+const agreed = () => S.state?.consent?.answer === 'yes';
+const policyLink = '<a data-link="privacy" tabindex="0" role="link">Read the privacy policy</a>';
+const consentParas = () => (S.state?.consentText || []).map(p => `<p>${esc(p)}</p>`).join('');
+const longDate = d => { const t = new Date(d + 'T12:00:00'); return isNaN(t) ? '' : t.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); };
+function consentCard() {
+  if (agreed()) return `<div class="card rows" style="margin-bottom:18px">${row(I.ok(), 'ok', 'You agreed on ' + esc(longDate(S.state.consent.date)), 'What Claude reads is sent to Anthropic, or to another AI provider you connect. ' + policyLink)}</div>`;
+  return `<div class="card consent" role="group" aria-labelledby="consent-title"><h3 class="first" id="consent-title" style="margin-top:0">Where your mail goes</h3>
+    <div id="consent-text">${consentParas()}<p>You can withdraw at any time: open Proton Mail MCP and choose <i>Settings</i>, or uninstall it.</p></div>
+    <p>${policyLink}</p>
+    <label class="check"><input type="checkbox" id="agree" aria-describedby="consent-text" ${S.agree ? 'checked' : ''} ${S.registering ? 'disabled' : ''}><span>Yes, Claude may read my mail, and what it reads may be sent there</span></label></div>`;
+}
+
+// The clients the owner has ticked: none is ticked in advance.
+const picked = () => (S.state?.clients || []).filter(c => !c.registered && S.pick[c.name]).map(c => c.name);
+
 function stepClaude() {
   const clients = S.state?.clients || [];
   if (!clients.length) {
-    return `<h2>Add to Claude</h2><p class="lead">No Claude Desktop or Claude Code was found on this computer.</p>
-      <p>To add it by hand, see README → <i>Connecting to Claude</i>, with the program at:</p><p class="mono">${esc(S.state?.exe)}</p>`;
+    return `<h2>Add to Claude</h2>${consentCard()}<p>No Claude Desktop or Claude Code was found on this computer. To add it by hand, see README → <i>Connecting to Claude</i>, with the program at:</p><p class="mono">${esc(S.state?.exe)}</p>`;
   }
   const items = clients.map((c, i) => c.registered
     ? `<div class="row"><span class="icon ok">${I.ok()}</span><div class="text"><div class="title">${esc(c.name)}</div><div class="sub">Already added</div></div></div>`
-    : `<div class="row"><label class="check" style="width:100%"><input type="checkbox" data-i="${i}" ${S.pick[c.name] !== false ? 'checked' : ''} ${S.registering ? 'disabled' : ''}><div class="text"><div class="title">${esc(c.name)}${c.other ? ': switch to this copy' : ''}</div><div class="sub">${c.other ? `Now starts another copy: <span class="mono">${esc(c.other)}</span>` : 'Found on this computer'}</div></div></label></div>`).join('');
-  return `<h2>Add to Claude</h2><p class="lead">Choose where Claude gets access to your mailbox. You can change this later by running setup again.</p>
+    : `<div class="row"><label class="check" style="width:100%"><input type="checkbox" data-i="${i}" ${S.pick[c.name] ? 'checked' : ''} ${S.registering ? 'disabled' : ''}><div class="text"><div class="title">${esc(c.name)}${c.other ? ': switch to this copy' : ''}</div><div class="sub">${c.other ? `Now starts another copy: <span class="mono">${esc(c.other)}</span>` : 'Found on this computer'}</div></div></label></div>`).join('');
+  return `<h2>Add to Claude</h2>${consentCard()}<p>Choose where Claude gets access:</p>
     <div class="card rows">${items}</div>
-    <p class="small" style="margin-top:14px">Claude can read and organise mail and write drafts. It sends only a draft you have seen, after you switch sending on in Settings, and it can't permanently delete anything.</p>
+    <p class="small" style="margin-top:14px">Claude can read and organise mail and write drafts. It can't permanently delete anything. Sending is off until you switch it on in Settings; then Claude is told to send only a draft you have seen, and you should let your Claude app ask you before every send.</p>
     ${S.registering ? `<div class="busy small">${I.spin} Adding…</div>` : ''}`;
+}
+
+function notAdded() {
+  if (agreed()) return 'Proton Mail MCP is set up, but not added to Claude yet. Set up again to add it.';
+  return S.state?.consent?.answer === 'ask' && (S.state?.clients || []).some(c => c.registered)
+    ? 'You didn\'t answer where your mail may go. Claude keeps the access it had: open <i>Proton Mail MCP</i> again and choose <i>Settings</i> to answer or withdraw.'
+    : 'Claude has no access to your mail, because you haven\'t agreed to it. Set up again if you change your mind.';
 }
 
 function stepDone() {
   const reg = S.registered || [];
   const added = reg.filter(r => r.ok).map(r => r.name);
   const failed = reg.filter(r => !r.ok);
-  return `<div class="donebig">${I.ok(30)}</div><h1>You're all set</h1>
-    <p class="lead">${added.length ? `Restart ${esc(added.join(' and '))}, then ask Claude: <i>“List my Proton Mail folders.”</i>` : 'Proton Mail MCP is set up, but not added to Claude yet. Run setup again to add it.'}</p>
+  return `<div class="donebig">${I.ok(30)}</div><h1>${added.length ? "You're all set" : 'Setup is done'}</h1>
+    <p class="lead">${added.length ? `Restart ${esc(added.join(' and '))}, then ask Claude: <i>“List my Proton Mail folders.”</i>` : notAdded()}</p>
     <div class="card rows">${row(I.ok(), 'ok', 'Connected to Proton Mail Bridge', 'Certificate pinned')}
     ${row(I.ok(), 'ok', 'Signed in as ' + esc(S.user), 'Password saved in ' + esc(S.state?.store))}
     ${added.length ? row(I.ok(), 'ok', 'Added to ' + esc(added.join(' and '))) : ''}
@@ -411,19 +441,70 @@ function viewStatus() {
   }).join('');
   const open = S.detailsOpen ?? !!r.failed;
   const failed = r.steps.filter(s => s.status === 'fail').length;
-  const hero = r.failed
+  const off = S.state?.consent?.answer === 'no';
+  // When setting up again is the fix, its button sits with the message. If
+  // the program on the port may not be Bridge, the warning leads and the
+  // button is the quiet choice (issue #232). It only starts setup.
+  const again = '<button class="btn" id="check-again">Check again</button>';
+  const fixCard = !fail?.fix ? '' : fail.suspect
+    ? `<div class="card fix suspect"><span class="icon warnc">${I.warn}</span><div class="text"><div class="title" id="fix-text">${esc(fail.fix)}</div><div class="sub">${fail.help ? `<a data-help="${esc(fail.help)}" tabindex="0" role="link">How to find out</a> · ` : ''}<a data-setup tabindex="0" role="button" aria-describedby="fix-text">Set up again</a></div></div>${again.replace('class="btn"', 'class="btn primary" aria-describedby="fix-text"')}</div>`
+    : `<div class="card fix"><span class="icon err">${I.err}</span><div class="text"><div class="title" id="fix-text">${esc(fail.fix)}</div>${fail.help ? `<div class="sub"><a data-help="${esc(fail.help)}" tabindex="0">Help with this</a></div>` : ''}</div><div class="buttons"><button class="btn primary" id="fix-setup" data-setup aria-describedby="fix-text">Set up again</button>${again}</div></div>`;
+  const hero = r.failed && fixCard
+    ? `<div class="card hero bad"><div class="badge">${G.cross}</div><div class="text"><div class="htitle">${esc(fail.title)}</div><div class="sub">Claude can't reach your mailbox until this works.</div></div></div>${fixCard}`
+    : r.failed
     ? `<div class="card hero bad"><div class="badge">${G.cross}</div><div class="text"><div class="htitle">${esc(fail?.title || 'Something needs fixing')}</div><div class="sub">Claude can't reach your mailbox until this works.</div></div></div>
        <div class="card fix"><span class="icon err">${I.err}</span><div class="text"><div class="title">${fail?.hint ? hintHTML(fail.hint) : 'Fix it, then check again.'}</div>${fail?.help ? `<div class="sub"><a data-help="${esc(fail.help)}" tabindex="0">Help with this</a></div>` : ''}</div><button class="btn primary" id="check-again">Check again</button></div>`
+    : off
+    ? `<div class="card hero"><div class="badge busy" style="color:var(--fg2)">${G.shield}</div><div class="text"><div class="htitle">Claude has no access</div><div class="sub">Bridge works, but you haven't agreed to let Claude read your mail, or you have withdrawn it.</div></div><button class="btn primary" data-view="settings">Open Settings</button></div>`
     : `<div class="card hero"><div class="badge">${G.check}</div><div class="text"><div class="htitle">Everything works</div><div class="sub">Claude can reach your mailbox through Proton Mail Bridge.</div></div><button class="btn" id="check-again">Check again</button></div>`;
   const clients = (S.state?.clients || []).map(c => srow(G.app, esc(c.name),
     c.registered ? 'Connected' : c.other ? `Starts another copy: <span class="mono">${esc(c.other)}</span>` : 'Not added',
     `<span class="icon ${c.registered ? 'ok' : 'warnc'}">${c.registered ? I.ok() : I.warn}</span>`)).join('');
-  return head + hero +
+  const ask = !r.failed && S.state?.consent?.answer === 'ask'
+    ? `<div class="card" style="margin-bottom:8px">${srow(G.shield, 'Where may your mail go?', 'What Claude reads is sent to Anthropic. Please read about it and answer. Claude works as before until you do.', '<button class="btn small" data-view="settings">Answer…</button>')}</div>` : '';
+  return head + hero + ask +
     `<div class="card expander"><div class="srow" id="details" tabindex="0" role="button" aria-expanded="${open}"><div class="text"><div class="title">Details</div><div class="sub">${failed ? `${failed} of ${r.steps.length} checks failed` : `${r.steps.length} checks passed`}</div></div><span class="chev">${open ? G.chevUp : G.chevDown}</span></div>
       ${open ? `<div class="rows details">${details}</div>` : ''}</div>
     ${clients ? `<h3>Used by</h3><div class="card">${clients}</div>` : ''}
-    <p class="small" style="margin-top:14px">Bridge reset, a new Bridge password, or a new Claude app? <a id="setup-again" tabindex="0">Set up again</a></p>`;
+    ${fixCard ? '' : '<p class="small" style="margin-top:14px">Bridge reset, a new Bridge password, or a new Claude app? <a id="setup-again" tabindex="0">Set up again</a></p>'}`;
 }
+
+// Settings: the answer to where the mail may go, and how to withdraw it.
+function consentSettings() {
+  const c = S.state?.consent || {}, busy = S.savingConsent ? 'disabled' : '';
+  const note = S.consentError ? banner('error', "That didn't work", esc(S.consentError)) : '';
+  const done = S.consentNote ? `<p class="small" id="consent-note" style="margin-top:8px">${esc(S.consentNote)}</p>` : '';
+  const withdraw = `<button class="btn small" id="withdraw" ${busy}>${c.answer === 'yes' ? 'Withdraw…' : "I don't agree…"}</button>`;
+  const asking = S.askWithdraw ? `<div class="infobar" role="group" aria-labelledby="withdraw-title"><span class="icon warnc">${I.warn}</span><div class="text"><div class="title" id="withdraw-title">Take away Claude's access to your mail?</div>
+      <div class="sub" id="withdraw-text">It stops at once, and Proton Mail MCP is removed from Claude. What Claude has already read stays with the AI provider: delete those conversations there. Your settings and Bridge password stay on this computer until you uninstall.</div>
+      <div class="buttons"><button class="btn primary small" id="withdraw-yes" aria-describedby="withdraw-text" ${busy}>Withdraw</button><button class="btn small" id="withdraw-no" ${busy}>Cancel</button></div></div></div>` : '';
+  const head = '<h3 class="first">Where your mail goes</h3>' + note;
+  if (c.answer === 'yes') {
+    return head + `<div class="card">${srow(G.shield, 'Claude may read your mail', `You agreed on ${esc(longDate(c.date))}. What Claude reads is sent to Anthropic, or to another AI provider you connect. ${policyLink}`, withdraw)}${asking}</div>${done}`;
+  }
+  const none = c.answer === 'no';
+  return head + `<div class="card"><div class="consent" style="margin:0" id="consent-ask">
+      <p><b>${none ? 'Claude has no access to your mail.' : 'Please answer: may Claude read your mail?'}</b> ${none ? 'To give it access, agree to this:' : 'Claude works as before until you do.'}</p>
+      <div id="consent-text">${consentParas()}</div><p>${policyLink}</p>
+      <div class="ctls"><button class="btn primary small" id="agree-now" aria-describedby="consent-text" ${busy}>I agree</button>${none ? '' : withdraw}</div></div>${asking}</div>${done}`;
+}
+
+async function setConsent(agree) {
+  S.savingConsent = true; S.consentError = S.consentNote = ''; renderApp();
+  try {
+    const r = await call('setConsent', { agree });
+    S.state = { ...r.state, mode: 'app' };
+    S.consentError = r.problem || '';
+    const added = (r.state.clients || []).some(c => c.registered);
+    S.consentNote = !agree ? 'Withdrawn. Claude has no access to your mail any more.' + (r.removed.length ? ` Removed from ${r.removed.join(' and ')}.` : '')
+      : added ? 'Saved.' : 'Saved. Proton Mail MCP is not in Claude yet: choose Status, then Set up again.';
+  } catch (e) { S.consentError = e.message; }
+  S.savingConsent = false; S.askWithdraw = false; renderApp();
+  focusOn(S.state.consent.answer === 'yes' ? '#withdraw' : '#agree-now');
+}
+
+// renderApp replaces the page, so what had the focus is gone: put it back.
+const focusOn = sel => { const el = $(sel); if (el) { el.focus(); el.scrollIntoView({ block: 'nearest' }); } };
 
 function viewSettings() {
   const s = S.settings;
@@ -438,9 +519,10 @@ function viewSettings() {
     `<button class="btn small" data-pick="${key}" ${s.locked[key] || busy ? 'disabled' : ''}>Change…</button>`, locked(key));
   return head +
     (S.settingsError ? banner('error', "Couldn't save", esc(S.settingsError)) : '') +
-    `<h3 class="first">What Claude may do</h3><div class="card">
-      ${srow(G.send, 'Send drafts', 'Claude sends a draft you have seen, after asking you. At most 10 per session.', toggle('opt-send', s.allowSend || asking, s.locked.allowSend || busy), locked('allowSend'))}
-      ${asking ? `<div class="infobar"><span class="icon warnc">${I.warn}</span><div class="text"><div class="title">Let Claude send email in your name?</div><div class="sub">Claude asks you before every send. Sent mail can't be taken back.</div>
+    consentSettings() +
+    `<h3>What Claude may do</h3><div class="card">
+      ${srow(G.send, 'Send drafts', 'Claude sends a draft when you ask, at most 10 per session. It is told to send only a draft you have seen. Set your Claude app to ask you before every send.', toggle('opt-send', s.allowSend || asking, s.locked.allowSend || busy), locked('allowSend'))}
+      ${asking ? `<div class="infobar"><span class="icon warnc">${I.warn}</span><div class="text"><div class="title">Let Claude send email in your name?</div><div class="sub">Proton Mail MCP doesn't ask you before a send: your Claude app does, if send_draft is set to always ask. Sent mail can't be taken back.</div>
         <div class="buttons"><button class="btn primary small" id="send-on">Turn on</button><button class="btn small" id="send-cancel">Cancel</button></div></div></div>` : ''}
       ${srow(G.image, 'Show images from the internet', 'Claude fetches an image a message links to, when you ask. The sender can see that you opened the message.', toggle('opt-images', s.allowRemoteImages, s.locked.allowRemoteImages || busy), locked('allowRemoteImages'))}
       ${srow(G.shield, 'Changes per session', `How many messages Claude may change, and drafts it may write, before Claude is restarted. Default ${esc(s.defaultMaxChanges)}.`,
@@ -483,7 +565,7 @@ function viewAbout() {
     : u.update_available ? `<div class="sub">${esc(u.latest)} is available. ${esc(u.how_to_update)} <a data-link="release" tabindex="0">Open the release page</a></div>`
     : `<div class="sub">${esc(u.message)}</div>`;
   const tiles = [[G.read, 'Read and search', 'Mail stays unread'], [G.org, 'Organise', 'Move, label, star, Trash'],
-    [G.draft, 'Write drafts', 'New, replies and forwards'], [G.send, 'Send', 'Only a draft you have seen, when on']]
+    [G.draft, 'Write drafts', 'New, replies and forwards'], [G.send, 'Send', 'Off until you switch it on']]
     .map(([ic, t, s]) => srow(ic, t, s, '')).join('');
   const more = S.aboutMore;
   const groups = (st.tools || []).map(g => `<h3>${esc(g.group)}</h3><div class="card rows tools">${
@@ -495,7 +577,7 @@ function viewAbout() {
     <h3>What Claude can do</h3><div class="card tiles">${tiles}</div>
     <div class="card expander"><div class="srow" id="about-more" tabindex="0" role="button" aria-expanded="${!!more}"><div class="text"><div class="title">All tools, setup again, and technical details</div></div><span class="chev">${more ? G.chevUp : G.chevDown}</span></div>
       ${more ? `<div class="morebody"><p class="small">The program Claude starts: <span class="mono">${esc(st.exe)}</span>. <a id="setup-again" tabindex="0">Set up again</a></p>${groups}</div>` : ''}</div>
-    <p class="small" style="margin-top:14px"><a data-link="help" tabindex="0">Help and troubleshooting</a></p>`;
+    <p class="small" style="margin-top:14px"><a data-link="help" tabindex="0">Help and troubleshooting</a> · <a data-link="privacy" tabindex="0" role="link">Privacy policy</a></p>`;
 }
 
 function renderApp() {
@@ -509,6 +591,11 @@ function renderApp() {
   act('#nav-close', () => call('close'));
   act('[data-help]', function () { call('openLink', { name: 'help:' + this.dataset.help }).catch(() => {}); });
   act('#setup-again', setUpAgain);
+  act('[data-setup]', setUpAgain);
+  act('#withdraw', () => { S.askWithdraw = true; S.consentNote = ''; renderApp(); focusOn('#withdraw-no'); });
+  act('#withdraw-no', () => { S.askWithdraw = false; renderApp(); focusOn('#withdraw'); });
+  act('#withdraw-yes', () => setConsent(false));
+  act('#agree-now', () => setConsent(true));
   act('#check-again', () => { if (!S.checking) runStatus(); });
   act('#details', () => { S.detailsOpen = !(S.detailsOpen ?? !!S.status?.failed); renderApp(); });
   act('#about-more', () => { S.aboutMore = !S.aboutMore; renderApp(); });
@@ -522,12 +609,16 @@ async function runStatus() {
   S.checking = true; S.detailsOpen = undefined; renderApp();
   try { S.status = await call('runCheck'); } catch (e) { S.status = { failed: true, steps: [{ name: 'check', title: "Couldn't run the check", status: 'fail', detail: e.message }] }; }
   S.checking = false;
-  if (!S.view) S.view = S.status.failed ? 'status' : 'settings';
+  const opening = !S.view;
+  if (opening) S.view = S.status.failed ? 'status' : 'settings';
   renderApp();
+  // Straight to the fix when the window opens because of the problem. Where
+  // the program on the port is in doubt, that is not the setup link.
+  if (opening && S.status.failed) focusOn($('#fix-setup') ? '#fix-setup' : '#check-again');
 }
 
 function setUpAgain() {
-  S.state.mode = 'setup'; S.fromApp = true; S.step = 0;
+  S.state.mode = 'setup'; S.fromApp = true; S.step = 0; S.agree = false; S.pick = {}; S.registered = null;
   render(); $('#content').focus({ preventScroll: true });
 }
 
@@ -600,11 +691,16 @@ async function saveSettings(change, confirmSend = false) {
 }
 
 // ---- Rendering ----
+// On the Claude step: Add while there is something to add, Next when a
+// client already has it and none is ticked.
+const inClaude = () => (S.state?.clients || []).filter(c => c.registered).map(c => ({ name: c.name, ok: true }));
+const toAdd = () => (S.state?.clients || []).some(c => !c.registered) && (picked().length > 0 || !inClaude().length);
+const claudeButton = () => { $('#next').textContent = toAdd() ? 'Add' : 'Next'; $('#next').disabled = !canNext(); };
 function canNext() {
   switch (S.step) {
     case 1: { const b = S.bridge; return !S.looking && b && b.answers && b.isBridge && !b.error && (b.verified || S.confirmed); }
     case 2: return !S.signing && S.user.trim() !== '' && (savedMode() || ($('#pass')?.value || '') !== '');
-    case 3: return !S.registering;
+    case 3: return !S.registering && (agreed() || S.agree) && (!toAdd() || picked().length > 0);
     default: return true;
   }
 }
@@ -626,12 +722,14 @@ function render() {
   $('#content').innerHTML = [stepWelcome, stepBridge, stepAccount, stepClaude, stepDone][S.step]();
   if (pass !== undefined && $('#pass')) $('#pass').value = pass;
   const last = S.step === STEPS.length - 1;
-  $('#next').textContent = last ? 'Finish' : S.step === 0 ? 'Start' : S.step === 2 ? 'Sign in' : S.step === 3 ? (S.state?.clients?.some(c => !c.registered) ? 'Add' : 'Next') : 'Next';
+  $('#next').textContent = last ? 'Finish' : S.step === 0 ? 'Start' : S.step === 2 ? 'Sign in' : S.step === 3 ? (toAdd() ? 'Add' : 'Next') : 'Next';
   $('#next').disabled = !canNext();
   // No way back once saved: the steps before it would start over.
   $('#back').style.visibility = S.step === 0 || S.step >= 3 ? 'hidden' : 'visible';
   $('#cancel').style.visibility = last ? 'hidden' : 'visible';
-  $('#cancel').textContent = S.fromApp ? 'Back' : 'Cancel';
+  // On the Claude step everything else is saved: the way out is not adding it.
+  $('#cancel').textContent = S.step === 3 ? 'Not now' : S.fromApp ? 'Back' : 'Cancel';
+  $('#cancel').disabled = S.registering;
   wire();
 }
 
@@ -650,7 +748,8 @@ function wire() {
   const rv = $('#reveal'); if (rv) rv.onclick = () => { S.reveal = !S.reveal; render(); $('#pass').focus(); };
   const cf = $('#confirm'); if (cf) cf.onchange = e => { S.confirmed = e.target.checked; render(); };
   const rt = $('#retry'); if (rt) rt.onclick = lookForBridge;
-  document.querySelectorAll('[data-i]').forEach(el => el.onchange = e => { S.pick[S.state.clients[+e.target.dataset.i].name] = e.target.checked; });
+  document.querySelectorAll('[data-i]').forEach(el => el.onchange = e => { S.pick[S.state.clients[+e.target.dataset.i].name] = e.target.checked; claudeButton(); });
+  const ag = $('#agree'); if (ag) ag.onchange = e => { S.agree = e.target.checked; claudeButton(); };
   document.querySelectorAll('[data-link]').forEach(el => {
     const open = () => call('openLink', { name: el.dataset.link }).catch(() => {});
     el.onclick = open; el.onkeydown = e => { if (e.key === 'Enter') open(); };
@@ -671,7 +770,7 @@ async function signIn() {
   let r;
   try { r = await call('signIn', args); } catch (e) { r = { error: e.message }; }
   S.signing = false;
-  if (r.ok) { go(3); return; }
+  if (r.ok) { S.state.consent = r.consent; go(3); return; }
   if (r.savedFailed) S.typed = true;
   S.signInError = r.error; render();
   if ($('#pass')) { $('#pass').value = ''; $('#pass').focus(); }
@@ -679,12 +778,15 @@ async function signIn() {
 }
 
 async function register() {
-  const names = (S.state.clients || []).filter(c => !c.registered && S.pick[c.name] !== false).map(c => c.name);
-  const already = (S.state.clients || []).filter(c => c.registered).map(c => ({ name: c.name, ok: true }));
+  const names = picked(), agree = S.agree && !agreed();
+  const already = inClaude();
   S.registering = true; render();
-  try { S.registered = already.concat(names.length ? await call('register', { names }) : []); } catch (e) { S.fatal = e.message; }
+  try { S.registered = already.concat(await call('register', { names, agree })); if (agree) S.state.consent = { answer: 'yes' }; } catch (e) { S.fatal = e.message; }
   S.registering = false; go(4);
 }
+
+// Not now: nothing is added and no answer is saved.
+function notNow() { S.registered = agreed() ? inClaude() : []; S.agree = false; go(4); }
 
 function go(step) {
   S.step = step; S.reveal = false; S.signInError = step === 2 ? S.signInError : '';
@@ -713,7 +815,7 @@ async function next() {
 
 $('#next').onclick = next;
 $('#back').onclick = () => { if (S.step > 0) go(S.step - 1); };
-$('#cancel').onclick = () => (S.fromApp && S.state?.mode === 'setup' ? backToApp() : call('close'));
+$('#cancel').onclick = () => S.step === 3 && S.state?.mode !== 'app' && !S.fatal ? notNow() : (S.fromApp && S.state?.mode === 'setup' ? backToApp() : call('close'));
 addEventListener('keydown', e => { if (e.key === 'Escape') call('close'); });
 
 // ---- Start ----

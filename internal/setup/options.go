@@ -21,6 +21,8 @@ type SettingsCommand struct {
 	EnvFile string    // the .env the server reads
 	In      io.Reader // the owner's answer when sending is switched on
 	Out     io.Writer
+	Exe     string   // this program, to remove it from Clients when consent is withdrawn
+	Clients []Client // where it may be registered
 }
 
 // option is one option by its config.json name.
@@ -33,7 +35,7 @@ var settingsOptions = []option{
 	{"attachment_dir", config.EnvAttachmentDir, "a full path, or default: where save_attachment saves"},
 	{"outbox_dir", config.EnvOutboxDir, "a full path, or default: the only folder drafts attach files from"},
 	{"max_changes", config.EnvMaxChanges, fmt.Sprintf("1 to %d: messages changed and drafts written per run", config.MaxMaxChanges)},
-	{"allow_send", config.EnvAllowSend, "on or off: send_draft sends a draft you have seen, after asking you"},
+	{"allow_send", config.EnvAllowSend, "on or off: send_draft sends a draft when you ask. Set your Claude app to always ask before it"},
 	{"update_channel", config.EnvUpdateChannel, "stable or test: test also offers release candidates when you check for updates"},
 	{"label_color", config.EnvLabelColors, "<label> <color>, or <label> none: the color Claude shows the label in (" + colorList() + ")"},
 }
@@ -48,7 +50,7 @@ func colorList() string {
 }
 
 // errUsage is a command the settings command doesn't know.
-var errUsage = errors.New("usage: proton-mail-mcp settings [set <option> <value>], or settings set label_color <label> <color>")
+var errUsage = errors.New("usage: proton-mail-mcp settings [set <option> <value>], or settings set label_color <label> <color>, or settings set consent <yes|no>")
 
 // Run shows the options (no args) or changes one ("set", name, value).
 func (c SettingsCommand) Run(args []string) error {
@@ -71,6 +73,9 @@ func (c SettingsCommand) Run(args []string) error {
 			return c.setLabelColor(file, dotenv, saved, a[2], a[3])
 		}
 	case 3: // set <option> <value>
+		if a := [3]string(args); a[0] == "set" && a[1] == "consent" {
+			return c.setConsent(a[2])
+		}
 		if a := [3]string(args); a[0] == "set" && a[1] != "label_color" {
 			return c.set(file, dotenv, saved, a[1], a[2])
 		}
@@ -95,10 +100,56 @@ func (c SettingsCommand) show(dotenv map[string]string, saved config.Settings) {
 		}
 		_, _ = fmt.Fprintf(c.Out, "%-20s %s  (%s)\n", o.name, value, origin) // a failed write to the terminal can't be reported
 	}
+	_, _ = fmt.Fprintf(c.Out, "%-20s %s\n", "consent", consentLine(saved))
 	_, _ = fmt.Fprintln(c.Out, "\nChange one with: proton-mail-mcp settings set <option> <value>")
 	for _, o := range settingsOptions {
 		_, _ = fmt.Fprintf(c.Out, "  %-20s %s\n", o.name, o.about)
 	}
+	_, _ = fmt.Fprintf(c.Out, "  %-20s %s\n", "consent", "yes or no: may Claude read your mail, and what it reads be sent to its AI provider. No takes effect at once and removes this program from Claude")
+}
+
+// consentLine is the owner's answer to setup's question (issue #234).
+func consentLine(s config.Settings) string {
+	switch {
+	case s.Consent == nil:
+		return "not asked yet: Claude can read your mail, and what it reads is sent to its AI provider. Answer with settings set consent yes, or no"
+	case !s.Consent.Given:
+		return "no: Claude has no access. Give it with settings set consent yes"
+	}
+	return "yes, given " + s.Consent.Date + ": Claude can read your mail, and what it reads is sent to its AI provider"
+}
+
+// setConsent gives or withdraws the consent. Giving it says first what the
+// owner agrees to, and needs a typed yes, as setup does.
+func (c SettingsCommand) setConsent(value string) error {
+	o := Options{Dir: c.Dir, Exe: c.Exe, Clients: c.Clients}
+	on, err := parseOnOff(value)
+	if err != nil {
+		return fmt.Errorf("%q: use yes or no", value)
+	}
+	if on {
+		_, _ = fmt.Fprintf(c.Out, "%s\n\nPrivacy policy: %s\n\nMay Claude read your mail, and may what it reads be sent there? Type yes to agree: ", // a failed write to the terminal can't be reported
+			strings.Join(ConsentText, "\n\n"), PrivacyURL)
+		if !c.typedYes() {
+			return errors.New("not changed: you didn't agree")
+		}
+		if err := o.SaveConsent(true); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintln(c.Out, "Saved: Claude may read your mail. If this program isn't in Claude yet, run proton-mail-mcp setup to add it.") // a failed write to the terminal can't be reported
+		return nil
+	}
+	removed, err := o.Withdraw()
+	if err != nil {
+		return err
+	}
+	from := ""
+	if len(removed) > 0 {
+		from = " Removed from " + strings.Join(removed, " and ") + "."
+	}
+	_, _ = fmt.Fprintf(c.Out, "Withdrawn: Claude has no access to your mail any more.%s\n"+
+		"What Claude has already read stays with its AI provider: delete those conversations there. Your settings and Bridge password stay on this computer.\n", from) // a failed write to the terminal can't be reported
+	return nil
 }
 
 func (c SettingsCommand) set(file string, dotenv map[string]string, saved config.Settings, name, value string) error {
@@ -167,17 +218,18 @@ func (c SettingsCommand) setLabelColor(file string, dotenv map[string]string, sa
 
 // save checks v, writes it into the settings file and says so.
 func (c SettingsCommand) save(file string, saved config.Settings, v config.OptionValues, locked map[string]bool, what string) error {
-	updated, err := config.ApplyOptions(saved, v, locked, false)
+	confirmed := false
+	_, err := config.ApplyOptions(saved, v, locked, false)
 	if errors.Is(err, config.ErrConfirmSend) {
 		if !c.confirmSend() {
 			return errors.New("sending stays off")
 		}
-		updated, err = config.ApplyOptions(saved, v, locked, true)
+		confirmed, err = true, nil
 	}
 	if err != nil {
 		return err
 	}
-	if err := config.WriteSettings(file, updated); err != nil {
+	if err := config.SaveOptions(file, v, locked, confirmed); err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintf(c.Out, "Saved %s. Restart Claude to use it.\n", what) // a failed write to the terminal can't be reported
@@ -187,8 +239,13 @@ func (c SettingsCommand) save(file string, saved config.Settings, v config.Optio
 // confirmSend asks the owner, in the terminal, before sending is switched
 // on, as the Settings page does with its tick-box.
 func (c SettingsCommand) confirmSend() bool {
-	_, _ = fmt.Fprint(c.Out, "Claude can then send email in your name: a draft you have seen, after asking you, at most 10 per session. Sent mail can't be taken back.\n"+
+	_, _ = fmt.Fprint(c.Out, "Claude can then send email in your name: at most 10 drafts per session. It is told to send only a draft you have seen, but this program can't check that and doesn't ask you: set your Claude app to always ask before send_draft. Sent mail can't be taken back.\n"+
 		"Type yes to switch sending on: ")
+	return c.typedYes()
+}
+
+// typedYes reads the owner's answer: only a typed yes is a yes.
+func (c SettingsCommand) typedYes() bool {
 	line, _ := bufio.NewReader(c.In).ReadString('\n') // no answer is a no
 	return strings.EqualFold(strings.TrimSpace(line), "yes")
 }

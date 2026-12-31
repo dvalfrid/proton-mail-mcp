@@ -22,6 +22,8 @@ The program can also change your mailbox when Claude calls its tools: mark, star
 
 ## What is sent to Claude and Anthropic
 
+Versions after 0.7.0 ask for your yes to this during setup. Without it, the program isn't added to Claude and gives Claude nothing from your mailbox. If you set it up with an earlier version, it keeps working until you answer. On Windows, the program's window asks you the next time you open it. On macOS and Linux nothing asks you by itself: run `proton-mail-mcp settings set consent yes` or `no` in a terminal. If you put the settings in a `.env` file or the environment instead of running setup, it doesn't ask.
+
 The program gives Claude the result of each tool Claude uses, and nothing in between. Depending on what you ask, that is:
 
 - lists of folders and messages: senders, subjects, dates and labels;
@@ -65,7 +67,7 @@ The program therefore fetches no images unless you switch it on. When it is on, 
 | What | Where | Until |
 |---|---|---|
 | Your Bridge password | Windows Credential Manager, the macOS Keychain, or the Secret Service on Linux. Other programs running as you may be able to read it there | You remove it, see below |
-| Settings: Bridge username, ports, folders, label names and colors, and your choices | `config.json` in `%APPDATA%\proton-mail-mcp` (Windows), `~/Library/Application Support/proton-mail-mcp` (macOS) or `~/.config/proton-mail-mcp` (Linux) | You remove it |
+| Settings: Bridge username, ports, folders, label names and colors, and your choices, including your answer about sending mail to Claude, its date and the version of this policy | `config.json` in `%APPDATA%\proton-mail-mcp` (Windows), `~/Library/Application Support/proton-mail-mcp` (macOS) or `~/.config/proton-mail-mcp` (Linux) | You remove it |
 | Bridge's certificate | `bridge-cert.pem` in the same folder | You remove it |
 | WebView2's own data for the program's window (Windows) | `%LOCALAPPDATA%\proton-mail-mcp\WebView2` | You remove it |
 | A copy of Claude Desktop's configuration as it was before the program changed it, including any other servers you have in it | `claude_desktop_config.json.bak`, next to the original | You delete it |
@@ -83,7 +85,8 @@ If a cloud service such as OneDrive syncs your Documents or Downloads folder, it
 - **Asking first**: choose in your Claude app which tools must ask you before they run. Keep sending set to always ask. The program itself doesn't ask you.
 - **Limits**: one run of the program can change at most 200 messages (you can change this) and send at most 10.
 - **Folders**: choose where attachments are saved and which folder files may be attached from.
-- **Stop access**: remove `proton-mail` from your Claude app, sign out of Bridge, or uninstall the program.
+- **Withdraw your yes** (versions after 0.7.0): *Proton Mail MCP → Settings → Withdraw…* on Windows, or `proton-mail-mcp settings set consent no` in a terminal. Claude loses access at once, and the program is removed from Claude. What Claude has already read stays with Anthropic or your other provider, and your settings and password stay on your computer.
+- **Stop access in other ways**: remove `proton-mail` from your Claude app, sign out of Bridge, or uninstall the program.
 
 ## Removing your data
 

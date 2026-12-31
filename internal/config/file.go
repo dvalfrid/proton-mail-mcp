@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 )
 
 // Settings is what `proton-mail-mcp setup` writes to the user's config
@@ -34,13 +35,18 @@ type Settings struct {
 	// UpdateChannel is "test" for release candidates (issue #213); empty
 	// is the stable channel.
 	UpdateChannel string `json:"update_channel,omitempty"`
+
+	// Consent is the owner's answer to where the mail Claude reads goes
+	// (issue #234). Nil in settings from before setup asked.
+	Consent *Consent `json:"claude_consent,omitempty"`
 }
 
-// KeepOptions returns s with the owner's options from prev, so running
-// setup again keeps them.
+// KeepOptions returns s with the owner's options and consent from prev, so
+// running setup again keeps them.
 func (s Settings) KeepOptions(prev Settings) Settings {
 	s.AllowRemoteImages, s.AttachmentDir, s.OutboxDir, s.MaxChanges = prev.AllowRemoteImages, prev.AttachmentDir, prev.OutboxDir, prev.MaxChanges
 	s.AllowSend, s.LabelColors, s.UpdateChannel = prev.AllowSend, prev.LabelColors, prev.UpdateChannel
+	s.Consent = prev.Consent
 	return s
 }
 
@@ -83,6 +89,10 @@ func ReadSettings(path string) (Settings, error) {
 	return s, nil
 }
 
+// replaceWait bounds WriteFile's new attempts. It is shorter than lockWait,
+// so they don't make another program give up.
+const replaceWait = time.Second
+
 // WriteFile writes data to path atomically (a temporary file, then a
 // rename), readable only by the user, creating the directory (also
 // user-only) if needed.
@@ -106,7 +116,14 @@ func WriteFile(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	// On Windows the file can't be replaced while it is being read, and the
+	// server reads the settings on every call: try again for a moment.
+	err = os.Rename(tmp.Name(), path)
+	for deadline := time.Now().Add(replaceWait); inUse(err) && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil

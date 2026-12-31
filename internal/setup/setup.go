@@ -93,20 +93,42 @@ func Run(ctx context.Context, o Options) error {
 	}
 
 	file, err := o.Save(user, password, cert)
-	if errors.Is(err, ErrStore) {
+	storeErr := err
+	switch {
+	case errors.Is(err, ErrStore):
 		say("✗ %s", capitalize(err.Error()))
 		// Not in the MCP client's config: STANDARDS keeps the password out
 		// of it (issue #74).
 		say("  Put %s=<the Bridge password> in a .env file next to the program, readable only by you, or fix the credential store and run setup again.", config.EnvPassword)
+	case err != nil:
 		return err
+	default:
+		say("✓ Saved: settings in %s, the password in the OS credential store", file)
 	}
-	if err != nil {
-		return err
-	}
-	say("✓ Saved: settings in %s, the password in the OS credential store", file)
 
 	say("")
 	say("Claude")
+	agreed, err := o.askConsent(say)
+	if err != nil {
+		return err
+	}
+	if !agreed {
+		removed, err := o.Withdraw()
+		if err != nil {
+			return err
+		}
+		if len(removed) > 0 {
+			say("✓ Removed from %s", strings.Join(removed, " and "))
+		}
+		say("Claude has no access to your mail. Run setup again if you change your mind.")
+		return storeErr
+	}
+	if storeErr != nil {
+		// Asked all the same: with the password in .env the server works,
+		// and without an answer it would refuse everything (issue #234).
+		say("✓ Your answer is saved. With the password in .env, add the program to Claude by hand (README → Connecting to Claude). If you fix the credential store instead, run setup again.")
+		return storeErr
+	}
 	o.register(say)
 	say("")
 	say("Done. Run `proton-mail-mcp check` at any time to test the connection.")
@@ -201,13 +223,15 @@ func (o *Options) pinCertificate(ctx context.Context, say func(string, ...any)) 
 	}
 	say("  Certificate SHA-256: %s", c.Fingerprint)
 	if c.OwnerKnown {
-		say("  The port belongs to %s (validly signed: %v, in Program Files: %v)", c.Owner.Path, c.Owner.Signed, c.Owner.ProtectedDir)
+		say("  The port belongs to %s", c.Owner.Describe())
 	}
 	if c.Verified {
-		say("✓ Pinned: the port is held by a signed bridge.exe installed in Program Files")
+		say("✓ Pinned: the port is held by Proton's signed bridge.exe in Program Files")
 		return c, nil
 	}
-	if CanVerifyOwner() {
+	if c.Owner.ProtonBridge() {
+		say("! It is Bridge's own update folder, but other programs running as you can change files there, so setup asks.")
+	} else if CanVerifyOwner() {
 		say("! Could not confirm that the program on the port is Proton Mail Bridge as installed in Program Files.")
 		say("  Answer yes only if that path is where you installed Proton Mail Bridge.")
 	}

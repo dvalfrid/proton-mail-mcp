@@ -122,6 +122,18 @@ These are hard rules. A change that breaks one is not merged, whatever it adds. 
 | Send | `send_draft`: send an *existing* draft | Gated: off until the owner switches it on, at most 10 per run, see [Sending](#sending) |
 | Delete permanently | — | **Never** |
 
+### Consent
+
+What Claude reads goes to an AI provider outside this computer, so the owner agrees first (issue #234):
+
+- **No access without a yes.** `server.RequireConsent` refuses every tool call but `about` and `proton_mail_mcp_update`, new tools included, when the saved answer is no or a new setup has none. It asks on each call, so withdrawing works at once. (`TestRequireConsent`)
+- **Setup adds the server to Claude only after a yes**, enforced in the backend, not the page. Nothing is ticked or answered in advance, and an answer that can't be read is not a yes. (`TestRegisterNeedsConsent`, `TestSetupWithoutConsent`)
+- **Settings from before setup asked have no answer and keep working**: an update must not switch anyone off. The window asks them, and `check` says how to answer where there is no window. (`TestExistingSetupIsAsked`, `TestConsentUnanswered`)
+- **Without a yes, `about` leaves out the owner's settings and the login**: label names and folder paths are the owner's. (`TestRequireConsent`)
+- **Whoever changes `config.json` holds its lock** from reading to writing, so a withdrawal isn't overwritten by a save at the same moment. (`TestSaveOptionsKeepsAWithdrawal`)
+- No tool can give or withdraw it (`TestNoToolWritesSettings`).
+- `config.PolicyVersion` changes only when what is sent, or to whom, changes. Everyone is then asked again.
+
 ### Sending
 
 1. The **only** way to send is `send_draft`, which sends a draft that already exists in `Drafts`. No tool ever takes recipients and a body and sends them in one step: the owner must be able to read what goes out.

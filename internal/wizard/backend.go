@@ -39,8 +39,9 @@ import (
 // for the release page the update check found. The page can't open any
 // other address.
 var Links = map[string]string{
-	"bridge": "https://proton.me/mail/bridge",
-	"help":   help.URL(help.Troubleshoot),
+	"bridge":  "https://proton.me/mail/bridge",
+	"help":    help.URL(help.Troubleshoot),
+	"privacy": setup.PrivacyURL,
 }
 
 // Backend holds the state of one wizard run. Its methods are called from the
@@ -116,11 +117,20 @@ func (b *Backend) Call(ctx context.Context, method string, args json.RawMessage)
 		}
 		return b.signIn(ctx, a.User, a.Password), nil
 	case "register":
-		var a struct{ Names []string }
+		var a struct {
+			Names []string
+			Agree bool
+		}
 		if err := json.Unmarshal(args, &a); err != nil {
 			return nil, errors.New("bad register request")
 		}
-		return b.register(a.Names)
+		return b.register(a.Names, a.Agree)
+	case "setConsent":
+		var a struct{ Agree *bool }
+		if err := json.Unmarshal(args, &a); err != nil || a.Agree == nil {
+			return nil, errors.New("bad consent request")
+		}
+		return b.setConsent(*a.Agree)
 	case "openLink":
 		var a struct{ Name string }
 		if err := json.Unmarshal(args, &a); err != nil {
@@ -167,6 +177,9 @@ type State struct {
 	Mode  string          `json:"mode"`
 	Start string          `json:"start,omitempty"` // "settings": open there (-settings), not on the check's outcome
 	Tools []catalog.Group `json:"tools"`           // for the About page
+
+	Consent     ConsentState `json:"consent"`
+	ConsentText []string     `json:"consentText"` // what the owner agrees to
 }
 
 // ClientState is one installed MCP client.
@@ -178,7 +191,8 @@ type ClientState struct {
 
 func (b *Backend) state() State {
 	s := State{Platform: runtime.GOOS, Version: b.version, User: b.prev.User, Store: storeName(), CanVerifyOwner: setup.CanVerifyOwner(),
-		Accent: b.accent, Exe: b.o.Exe, Clients: []ClientState{}, Mode: "setup", Tools: catalog.Groups}
+		Accent: b.accent, Exe: b.o.Exe, Clients: []ClientState{}, Mode: "setup", Tools: catalog.Groups,
+		Consent: b.consent(), ConsentText: setup.ConsentText}
 	if b.settingsOnly {
 		s.Start = "settings"
 	}
@@ -231,6 +245,7 @@ type BridgeResult struct {
 	OwnerKnown      bool   `json:"ownerKnown"`
 	OwnerPath       string `json:"ownerPath,omitempty"`
 	Verified        bool   `json:"verified"`
+	Updated         bool   `json:"updated"`         // Proton's signed Bridge, in its update folder: the user still confirms
 	Error           string `json:"error,omitempty"` // Bridge answers, but the certificate could not be read or SMTP differs
 }
 
@@ -255,6 +270,7 @@ func (b *Backend) findBridge(ctx context.Context) BridgeResult {
 	r.Fingerprint, r.LooksLikeBridge, r.SMTPProblem, r.Verified = c.Fingerprint, c.LooksLikeBridge, c.SMTPProblem, c.Verified
 	if c.OwnerKnown {
 		r.OwnerKnown, r.OwnerPath = true, c.Owner.Path
+		r.Updated = !c.Verified && c.LooksLikeBridge && c.Owner.ProtonBridge()
 	}
 	return r
 }
@@ -277,6 +293,8 @@ type SignInResult struct {
 	StoreFailed  bool   `json:"storeFailed,omitempty"` // logged in and saved the settings, but not the password
 	SavedFailed  bool   `json:"savedFailed,omitempty"` // there is no saved password, or it no longer works: type it
 	SettingsFile string `json:"settingsFile,omitempty"`
+	// Consent is the saved answer once signed in: a new setup starts at no.
+	Consent ConsentState `json:"consent"`
 }
 
 // signIn tests the login against the pinned certificate and, only when it
@@ -304,7 +322,7 @@ func (b *Backend) signIn(ctx context.Context, user, password string) SignInResul
 		return SignInResult{Error: "The settings could not be saved: " + err.Error()}
 	}
 	b.saved, b.prev.User = true, user
-	return SignInResult{OK: true, SettingsFile: file}
+	return SignInResult{OK: true, SettingsFile: file, Consent: b.consent()}
 }
 
 // signInSaved signs in with the password already in the credential store,
@@ -335,10 +353,20 @@ type RegisterResult struct {
 }
 
 // register adds the server to the named clients, among the installed ones,
-// or switches them to this copy when they start another.
-func (b *Backend) register(names []string) ([]RegisterResult, error) {
+// or switches them to this copy when they start another. It needs the
+// owner's consent: agree, saved before anything is added, or one given
+// earlier to the same policy (issue #234).
+func (b *Backend) register(names []string, agree bool) ([]RegisterResult, error) {
 	if !b.saved {
 		return nil, errOrder
+	}
+	if b.consent().Answer != consentYes {
+		if !agree {
+			return nil, errConsent
+		}
+		if err := b.o.SaveConsent(true); err != nil {
+			return nil, fmt.Errorf("your answer could not be saved, so nothing was added to Claude: %w", err)
+		}
 	}
 	res := []RegisterResult{}
 	for _, c := range b.o.Clients {

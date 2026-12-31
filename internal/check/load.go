@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/dvalfrid/proton-mail-mcp/internal/config"
 	"github.com/dvalfrid/proton-mail-mcp/internal/keystore"
@@ -29,7 +31,7 @@ func Load(envFile, dir string, get func(user string) (string, error)) (config.Co
 	where := envFile + " or " + config.SettingsFile(dir)
 	dotenv, err := config.ReadDotEnv(envFile)
 	if err != nil {
-		return config.Config{}, where, err
+		return config.Config{}, where, &sourceError{err, "correct the .env file " + envFile + ", then check again"}
 	}
 	saved, err := config.ReadSettings(config.SettingsFile(dir))
 	if err != nil {
@@ -38,10 +40,56 @@ func Load(envFile, dir string, get func(user string) (string, error)) (config.Co
 	files := config.Chain(config.Lookup(dotenv), config.FromMap(saved.Values()))
 	cfg, err := loadWithStore(files, get)
 	if err != nil {
+		if hint := notSetups(err, dotenv, saved, envFile, dir); hint != "" {
+			return config.Config{}, where, &sourceError{err, hint}
+		}
 		return config.Config{}, where, fmt.Errorf("%w (%s, or see %s)", err, setUpAgain, where)
 	}
 	cfg.Options = config.Options(cfg, dotenv, saved)
+	cfg.AccessOff = saved.AccessOff()
+	// Settings only from .env have no setup to answer in: not asked.
+	cfg.ConsentUnanswered = saved.User != "" && !saved.AccessOff() && !saved.ConsentCurrent()
 	return cfg, where, nil
+}
+
+// sourceError is a loading error that setting up again doesn't fix, with
+// what does.
+type sourceError struct {
+	err  error
+	hint string
+}
+
+func (e *sourceError) Error() string { return e.err.Error() + " (" + e.hint + ")" }
+func (e *sourceError) Unwrap() error { return e.err }
+
+// errStoreRead means the OS credential store failed, rather than having no
+// password.
+var errStoreRead = errors.New("the OS credential store could not be read")
+
+// notSetups says how to fix a loading error whose cause isn't setup's to
+// fix: the credential store, or a value from the environment, .env or an
+// option in config.json (setup keeps those). "" when setup is the fix.
+func notSetups(err error, dotenv map[string]string, saved config.Settings, envFile, dir string) string {
+	if errors.Is(err, errStoreRead) {
+		return "unlock or repair the credential store, then check again; or put the Bridge password in " + envFile + ", readable only by you"
+	}
+	for _, key := range slices.Concat(config.OptionKeys, config.ConnectionKeys) {
+		if !strings.Contains(err.Error(), key) {
+			continue
+		}
+		switch config.Origin(key, dotenv, saved) {
+		case config.FromEnvironment:
+			return "correct or remove the environment variable " + key + ", then restart the programs that use it and check again"
+		case config.FromDotEnv:
+			return "correct or remove " + key + " in " + envFile + ", then check again"
+		case config.FromSettings:
+			if !slices.Contains(config.OptionKeys, key) {
+				continue // setup writes it anew
+			}
+			return "correct the value for " + key + " in " + config.SettingsFile(dir) + ", or choose it again on the Settings page or with `proton-mail-mcp settings set`"
+		}
+	}
+	return ""
 }
 
 // loadWithStore loads the settings, with the password from the credential
@@ -58,7 +106,7 @@ func loadWithStore(files func(string) (string, bool), get func(string) (string, 
 		return pw, err
 	})))
 	if err != nil && storeErr != nil {
-		return config.Config{}, fmt.Errorf("the OS credential store could not be read (%w); unlock it, or %s: %w", storeErr, setUpAgain, err)
+		return config.Config{}, fmt.Errorf("%w (%w): %w", errStoreRead, storeErr, err)
 	}
 	return cfg, err
 }

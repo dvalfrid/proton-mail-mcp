@@ -6,16 +6,24 @@
 // site/shots/shots.ps1 to capture. Windows only (WebView2). Usage:
 //
 //	go run site/shots/main.go <step 0-4 | status | settings | about> <light|dark>
+//
+// and, to review the page in states the website doesn't show:
+//
+//	<claude-yes | done-no | status-ask | status-off | status-cert | status-suspect |
+//	 status-login | settings-ask | settings-off | settings-withdraw> <light|dark>
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
 	"strconv"
+	"strings"
 
 	webview2 "github.com/jchv/go-webview2"
 
+	"github.com/dvalfrid/proton-mail-mcp/internal/setup"
 	"github.com/dvalfrid/proton-mail-mcp/internal/wizard"
 )
 
@@ -24,18 +32,32 @@ const zoom, width, height = 2, 780, 720
 
 // mock answers the page's calls with invented data.
 const mock = `
+const consent = window.__case === 'settings-off' || window.__case === 'status-off' ? { answer: 'no', date: '2026-12-31' }
+  : /-ask$/.test(window.__case) || !window.__app ? { answer: window.__app ? 'ask' : 'no' } : { answer: 'yes', date: '2026-12-31' };
+const base = [{ name: 'settings', title: 'Settings', status: 'ok', detail: 'config.json and the saved password' },
+  { name: 'bridge', title: 'Proton Mail Bridge', status: 'ok', detail: '127.0.0.1:1143 answers' }];
+const failing = {
+  'status-cert': { name: 'certificate', title: "Bridge's certificate", status: 'fail', help: 'certificate-does-not-match',
+    detail: 'Bridge presents 5C:1E:9A:04, but 0B:D8:6F:12 is pinned; the port belongs to C:\\Program Files\\Proton AG\\Proton Mail Bridge\\bridge.exe (signed by Proton AG, in Program Files)',
+    fix: 'Bridge has a new certificate, usually after a reset or reinstall. Set up again to approve it.' },
+  'status-suspect': { name: 'certificate', title: "Bridge's certificate", status: 'fail', help: 'certificate-does-not-match', suspect: true,
+    detail: 'Bridge presents 5C:1E:9A:04, but 0B:D8:6F:12 is pinned; the port belongs to C:\\Users\\alice\\Downloads\\bridge.exe (signed, but not by Proton AG, outside Program Files)',
+    fix: "Another program may be posing as Proton Mail Bridge. This check couldn't confirm that it is Bridge, so don't type your Bridge password until you know. If you have just reset or reinstalled Bridge yourself, you can set up again." },
+  'status-login': { name: 'login', title: 'Signing in to Bridge', status: 'fail', help: 'login-failed', detail: 'login refused by Proton Mail Bridge for alice@example.com',
+    fix: "Bridge didn't accept the saved password, usually because it changed when Bridge was reset. Set up again with the password Bridge shows now: open your account in Bridge and choose Mailbox details." },
+}[window.__case];
 window.__pmcp = (id, method, args) => {
   const reply = v => setTimeout(() => window.__pmcpDone(id, true, v), 0);
   switch (method) {
     case 'state': reply(window.__app ? { platform: 'windows', mode: 'app', version: '0.6.0', user: 'alice@example.com', savedPassword: true,
-      store: 'Windows Credential Manager', canVerifyOwner: true, accent: {},
+      store: 'Windows Credential Manager', canVerifyOwner: true, accent: {}, consent, consentText: window.__consentText,
       exe: 'C:\\Users\\alice\\AppData\\Local\\Programs\\proton-mail-mcp\\proton-mail-mcp.exe',
-      clients: [{ name: 'Claude Desktop', registered: true }, { name: 'Claude Code', registered: true }], tools: [] }
+      clients: [{ name: 'Claude Desktop', registered: consent.answer !== 'no' }, { name: 'Claude Code', registered: consent.answer !== 'no' }], tools: [] }
       : { platform: 'windows', version: '0.6.0', user: 'alice@example.com', savedPassword: false,
-      store: 'Windows Credential Manager', canVerifyOwner: true, accent: {},
+      store: 'Windows Credential Manager', canVerifyOwner: true, accent: {}, consent, consentText: window.__consentText,
       exe: 'C:\\Program Files\\proton-mail-mcp\\proton-mail-mcp.exe',
       clients: [{ name: 'Claude Desktop', registered: false }, { name: 'Claude Code', registered: false }] }); break;
-    case 'runCheck': reply({ failed: false, steps: [
+    case 'runCheck': reply(failing ? { failed: true, steps: [...base, failing] } : { failed: false, steps: [
       { name: 'settings', title: 'Settings', status: 'ok', detail: 'config.json and the saved password' },
       { name: 'bridge', title: 'Proton Mail Bridge', status: 'ok', detail: '127.0.0.1:1143 answers' },
       { name: 'cert', title: 'Certificate', status: 'ok', detail: 'matches the pinned one' },
@@ -49,7 +71,8 @@ window.__pmcp = (id, method, args) => {
     case 'checkUpdate': reply({ running: '0.6.0', latest: '0.6.0', update_available: false, message: 'You have the latest version (0.6.0).' }); break;
     case 'findBridge': reply({ addr: '127.0.0.1:1143', answers: true, isBridge: true, installed: true,
       fingerprint: '5C:1E:9A:04:7D:B2:63:F0:8A:21:CE:47:93:0B:D8:6F:12:A5:3E:C9:70:4D:E1:88:2B:96:F4:0C:57:A3:1D:6E',
-      looksLikeBridge: true, ownerKnown: true, ownerPath: 'C:\\Program Files\\Proton AG\\Proton Mail Bridge\\bridge.exe', verified: true }); break;
+      looksLikeBridge: true, ownerKnown: true, verified: window.__case !== 'bridge-updated', updated: window.__case === 'bridge-updated',
+      ownerPath: window.__case === 'bridge-updated' ? 'C:\\Users\\alice\\AppData\\Roaming\\protonmail\\bridge-v3\\updates\\3.27.3\\bridge.exe' : 'C:\\Program Files\\Proton AG\\Proton Mail Bridge\\bridge.exe' }); break;
     default: reply(null);
   }
   return Promise.resolve();
@@ -59,8 +82,17 @@ func main() {
 	if len(os.Args) != 3 {
 		log.Fatal("usage: go run site/shots/main.go <step 0-4 | status | settings | about> <light|dark>")
 	}
-	page := os.Args[1]
+	arg := os.Args[1]
+	page, _, _ := strings.Cut(arg, "-")
 	step, err := strconv.Atoi(page)
+	switch arg {
+	case "bridge-updated":
+		step, err = 1, nil
+	case "claude-yes":
+		step, err = 3, nil
+	case "done-no":
+		step, err = 4, nil
+	}
 	app := page == "status" || page == "settings" || page == "about"
 	if !app && (err != nil || step < 0 || step > 4) {
 		log.Fatal("give a step 0 to 4, or status, settings or about")
@@ -76,6 +108,11 @@ func main() {
 	if app {
 		w.Init("window.__app = true;")
 	}
+	text, err := json.Marshal(setup.ConsentText)
+	if err != nil {
+		log.Fatal(err)
+	}
+	w.Init(fmt.Sprintf("window.__case = %q; window.__consentText = %s;", arg, text))
 	w.Init(mock)
 	// After the page has loaded its state: the mode, the zoom, and the step.
 	w.Init(fmt.Sprintf(`addEventListener('load', () => setTimeout(() => {
@@ -85,9 +122,9 @@ func main() {
   mode(); theme = mode;
   const step = %d, view = '%s';
   S.user = 'alice@example.com';
-  if (view) { setTimeout(() => { show(view); if (view === 'about') checkUpdate(); }, 600); }
-  else if (step === 3) { S.step = 3; render(); }
-  else if (step === 4) { S.step = 4; S.registered = [{ name: 'Claude Desktop', ok: true }, { name: 'Claude Code', ok: true }]; render(); }
+  if (view) { setTimeout(() => { show(view); if (view === 'about') checkUpdate(); if (window.__case === 'settings-withdraw') document.querySelector('#withdraw').click(); }, 600); }
+  else if (step === 3) { S.step = 3; if (window.__case === 'claude-yes') { S.agree = true; S.pick['Claude Desktop'] = true; } render(); }
+  else if (step === 4) { S.step = 4; if (window.__case === 'done-no') notNow(); else { S.registered = [{ name: 'Claude Desktop', ok: true }, { name: 'Claude Code', ok: true }]; render(); } }
   else { go(step); }
   if (step === 2) setTimeout(() => { document.querySelector('#pass').value = 'bridge-password'; document.activeElement?.blur(); render(); }, 50);
 }, 300));`, zoom, height, mode, step, map[bool]string{true: page}[app]))

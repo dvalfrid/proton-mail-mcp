@@ -15,6 +15,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/dvalfrid/proton-mail-mcp/internal/config"
 	"github.com/dvalfrid/proton-mail-mcp/internal/testutil"
 )
 
@@ -53,8 +54,9 @@ func TestBinaryOverStdio(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	configDir := t.TempDir()
 	cmd := exec.CommandContext(ctx, bin)
-	cmd.Env = append(cleanEnv(), "PROTON_MCP_ENV_FILE="+envFile, "PROTON_MCP_CONFIG_DIR="+t.TempDir()) // never the developer's own setup
+	cmd.Env = append(cleanEnv(), "PROTON_MCP_ENV_FILE="+envFile, "PROTON_MCP_CONFIG_DIR="+configDir) // never the developer's own setup
 	// The process writes stderr from another goroutine while the test reads
 	// it: the buffer must be synchronised.
 	stderr := &syncBuffer{}
@@ -77,6 +79,16 @@ func TestBinaryOverStdio(t *testing.T) {
 	tc, ok := res.Content[0].(*mcp.TextContent)
 	if !ok || !strings.Contains(tc.Text, "Hello") {
 		t.Fatalf("result = %+v", res.Content)
+	}
+
+	// The owner withdraws the consent while Claude runs the server: the next
+	// call is refused (issue #234).
+	if err := config.WriteSettings(config.SettingsFile(configDir), config.Settings{Consent: config.NewConsent(false)}); err != nil {
+		t.Fatal(err)
+	}
+	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "list_messages", Arguments: map[string]any{"folder": "INBOX"}})
+	if err != nil || !res.IsError || strings.Contains(res.Content[0].(*mcp.TextContent).Text, "Hello") {
+		t.Fatalf("after withdrawing: %+v, %v", res, err)
 	}
 	if strings.Contains(stderr.String(), testutil.Password) {
 		t.Fatal("the password appears in the server's log output")

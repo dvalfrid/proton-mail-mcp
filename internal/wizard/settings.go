@@ -171,15 +171,14 @@ func (b *Backend) saveSettings(args json.RawMessage) (Settings, error) {
 		return Settings{}, errors.New("bad settings request")
 	}
 	file := config.SettingsFile(b.o.Dir)
-	saved, err := config.ReadSettings(file)
-	if err != nil {
+	if _, err := config.ReadSettings(file); err != nil {
 		return Settings{}, fmt.Errorf("the settings could not be read (%w); run setup again first", err)
 	}
 	locked := map[string]bool{}
 	for name := range b.getSettings().Locked {
 		locked[optionVars[name]] = true
 	}
-	saved, err = config.ApplyOptions(saved, config.OptionValues{
+	err := config.SaveOptions(file, config.OptionValues{
 		AllowRemoteImages: a.AllowRemoteImages, AttachmentDir: a.AttachmentDir, OutboxDir: a.OutboxDir,
 		MaxChanges: a.MaxChanges, AllowSend: a.AllowSend, LabelColors: a.LabelColors, TestChannel: a.TestChannel,
 	}, locked, a.ConfirmSend)
@@ -187,9 +186,6 @@ func (b *Backend) saveSettings(args json.RawMessage) (Settings, error) {
 		return Settings{}, errConfirmSend
 	}
 	if err != nil {
-		return Settings{}, err
-	}
-	if err := config.WriteSettings(file, saved); err != nil {
 		return Settings{}, err
 	}
 	return b.getSettings(), nil
