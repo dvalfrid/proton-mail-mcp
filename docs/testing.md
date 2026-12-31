@@ -16,6 +16,7 @@ Every change can be verified on any machine, and in CI, **without Proton, withou
 | Guardrails | The [security guardrails](../STANDARDS.md#security-guardrails) hold | Dedicated tests, see below | CI, every push |
 | Fuzz | Parsing untrusted mail never panics or hangs, and output stays capped | `FuzzParseMessage`; its seeds are added in the test with `f.Add` | CI runs the seeds; longer runs by hand |
 | Binary | The built executable speaks MCP over stdio | `cmd/proton-mail-mcp/main_test.go` builds and drives it | CI, every push |
+| Window | Only the content scrolls, never the page around it | `internal/wizard/page_scroll_windows_test.go` runs the real page with invented data in WebView2, in a hidden window | CI, every push (Windows) |
 | Live | The real thing: Bridge and Proton | `internal/server/live_test.go`, build tag `live`, against the owner's own Bridge. Read-only, and it prints only counts, uids, dates and timings | By hand only |
 
 ## Guardrail tests
