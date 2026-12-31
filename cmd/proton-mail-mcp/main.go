@@ -141,7 +141,14 @@ func runSetup(args []string) int {
 // even here) and returns the exit code.
 func runCheck() int {
 	cfg, envFile, err := loadConfig()
-	steps := check.Run(context.Background(), check.Input{Config: cfg, LoadErr: err, SettingsFile: envFile})
+	exe, exeErr := os.Executable()
+	if exeErr == nil {
+		exe, exeErr = filepath.EvalSymlinks(exe)
+	}
+	if exeErr != nil {
+		exe = "" // then any copy counts as this one
+	}
+	steps := check.Run(context.Background(), check.Input{Config: cfg, LoadErr: err, SettingsFile: envFile, Exe: exe})
 	check.Print(os.Stderr, steps)
 	if check.Failed(steps) {
 		return 1

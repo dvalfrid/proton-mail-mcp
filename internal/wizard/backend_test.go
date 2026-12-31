@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/dvalfrid/proton-mail-mcp/internal/bridge"
+	"github.com/dvalfrid/proton-mail-mcp/internal/check"
 	"github.com/dvalfrid/proton-mail-mcp/internal/config"
 	"github.com/dvalfrid/proton-mail-mcp/internal/keystore"
 	"github.com/dvalfrid/proton-mail-mcp/internal/setup"
@@ -86,6 +87,7 @@ func newFixture(t *testing.T, verified bool) *fixture {
 		Installed: func() (string, bool) { return "", false },
 	}
 	f.b = New(f.o, "test", Accent{}, func(u string) error { f.opened = append(f.opened, u); return nil }, nil)
+	f.b.find = func() check.Registrations { return check.Registrations{} } // never this computer's own Claude
 	return f
 }
 
@@ -405,6 +407,26 @@ func TestPageIconIsTheProjectIcon(t *testing.T) {
 		if !strings.Contains(Page, line) {
 			t.Errorf("the page's icon differs from assets/icon.svg at %s", line)
 		}
+	}
+}
+
+// Installed again with the settings kept: the program can be added to Claude
+// without signing in again, but never without the owner's yes (issue #243).
+func TestRegisterAfterAnEarlierSetup(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, true)
+	f.signedIn(t)
+	names := map[string]any{"names": []string{"Fake Claude"}}
+	again := New(f.o, "test", Accent{}, nil, nil) // the window, opened again
+	if _, err := again.register(names["names"].([]string), false); err == nil || f.client.got != "" {
+		t.Fatalf("added without consent: %v", err)
+	}
+	if err := f.o.SaveConsent(true); err != nil {
+		t.Fatal(err)
+	}
+	r, err := again.register(names["names"].([]string), false)
+	if err != nil || len(r) != 1 || !r[0].OK || !setup.SameExe(f.client.got, f.o.Exe) {
+		t.Errorf("register = %+v, %v; registration %q", r, err, f.client.got)
 	}
 }
 

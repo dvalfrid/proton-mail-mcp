@@ -51,6 +51,7 @@ func TestStatusIsTheCheck(t *testing.T) {
 	t.Parallel()
 	noProtonEnv(t)
 	f := newFixture(t, true)
+	f.b.find = func() check.Registrations { return check.FindRegistrations("", "", "") } // as the check does
 	if err := f.call(t, "findBridge", nil, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +76,7 @@ func TestStatusIsTheCheck(t *testing.T) {
 			t.Errorf("step %+v", s)
 		}
 	}
-	want := statusResult(check.Diagnose(context.Background(), check.EnvFile(f.o.Exe), f.o.Dir, f.store.Get))
+	want := statusResult(check.Diagnose(context.Background(), f.o.Exe, f.o.Dir, f.store.Get))
 	// The port owner and Claude configs are the machine's own: only compare
 	// what both runs see the same way.
 	if !reflect.DeepEqual(names(r), names(want)) || r.Failed != want.Failed {
@@ -84,6 +85,53 @@ func TestStatusIsTheCheck(t *testing.T) {
 	for _, c := range f.calls {
 		if strings.Contains(c, testutil.Password) {
 			t.Errorf("a reply holds the password: %s", c)
+		}
+	}
+}
+
+// The heading comes from the Claude apps and the last step from the check:
+// one answer, whichever of the app and its config knows (issue #243).
+func TestStatusHasOneAnswerAboutClaude(t *testing.T) {
+	t.Parallel()
+	noProtonEnv(t)
+	const exe, other = "/opt/proton-mail-mcp", "/elsewhere/proton-mail-mcp"
+	reg := func(client, cmd string) []check.Registration {
+		return []check.Registration{{Client: client, Where: "config.json", Command: cmd}}
+	}
+	for _, tt := range []struct {
+		name  string
+		app   string // what Fake Claude says itself
+		found []check.Registration
+		title string
+		want  []ClientState
+	}{
+		{"nowhere", "", nil, "Not added to Claude", []ClientState{{Name: "Fake Claude"}}},
+		{"claude isn't on PATH", "", reg("Claude Code", exe), "Added to Claude",
+			[]ClientState{{Name: "Fake Claude"}, {Name: "Claude Code", Registered: true, Manual: true}}},
+		{"added by hand under another name", "", reg("Fake Claude", exe), "Added to Claude", []ClientState{{Name: "Fake Claude", Registered: true}}},
+		{"only the app knows", exe, nil, "Added to Claude", []ClientState{{Name: "Fake Claude", Registered: true}}},
+		{"another copy", other, reg("Fake Claude", other), "Claude starts another copy", []ClientState{{Name: "Fake Claude", Other: other}}},
+		{"another copy, and claude isn't on PATH", "", reg("Claude Code", other), "Claude starts another copy",
+			[]ClientState{{Name: "Fake Claude"}, {Name: "Claude Code", Other: other, Manual: true}}},
+		{"both copies", exe, reg("Fake Claude", other), "Added to Claude", []ClientState{{Name: "Fake Claude", Registered: true}}},
+	} {
+		f := newFixture(t, true)
+		f.signedIn(t)
+		f.client.got = tt.app
+		f.b.find = func() check.Registrations { return check.Registrations{Found: tt.found} }
+		var r StatusResult
+		if err := f.call(t, "runCheck", nil, &r); err != nil {
+			t.Fatal(err)
+		}
+		if last := r.Steps[len(r.Steps)-1]; last.Title != tt.title || !reflect.DeepEqual(r.Clients, tt.want) {
+			t.Errorf("%s: the check says %q, the apps are %+v", tt.name, last.Title, r.Clients)
+		}
+		if last := r.Steps[len(r.Steps)-1]; tt.title == "Claude starts another copy" && strings.Contains(last.Hint, "by hand") != r.Clients[len(r.Clients)-1].Manual {
+			t.Errorf("%s: the hint is %q", tt.name, last.Hint)
+		}
+		var st State
+		if err := f.call(t, "state", nil, &st); err != nil || !reflect.DeepEqual(st.Clients, tt.want) {
+			t.Errorf("%s: state has %+v, %v", tt.name, st.Clients, err)
 		}
 	}
 }

@@ -107,7 +107,7 @@ details summary { cursor: pointer; color: var(--fg2); font-size: var(--fs-small)
 .steps li.nav { cursor: pointer; }
 .steps li.nav:hover:not(.current) { background: var(--sel); }
 .steps .mark { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; }
-.mark.ok { background: var(--ok); } .mark.fail { background: var(--err); }
+.mark.ok { background: var(--ok); } .mark.fail { background: var(--err); } .mark.warn { background: var(--warn); }
 .row .what { font-size: var(--fs-small); margin-top: 4px; user-select: text; }
 .tools .row { padding: 8px 16px; }
 .tools .name { width: 150px; flex: none; }
@@ -134,6 +134,7 @@ h3 { font-size: var(--fs); font-weight: 600; margin: 18px 0 8px; }
   background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
 .hero.bad .badge { background: var(--err-bg); color: var(--err); }
 .hero .badge.busy { background: var(--sel); }
+.hero .badge.warned { background: var(--warn-bg); color: var(--warn); }
 .hero .badge svg { width: 26px; height: 26px; }
 .hero .text, .app .text, .fix .text, .srow .text { flex: 1; min-width: 0; }
 .htitle { font-size: var(--fs-title); font-weight: 600; line-height: 1.3; }
@@ -249,6 +250,7 @@ const S = {
   view: null, status: null, checking: false, fromApp: false,
   update: null, checkingUpdate: false, askSend: false, detailsOpen: undefined, aboutMore: false,
   agree: false, askWithdraw: false, savingConsent: false, consentNote: '', consentError: '',
+  checks: 0, addOnly: false, adding: '', addNote: '', addError: '',
 };
 
 // ---- Steps ----
@@ -335,24 +337,27 @@ function consentCard() {
 }
 
 // The clients the owner has ticked: none is ticked in advance.
-const picked = () => (S.state?.clients || []).filter(c => !c.registered && S.pick[c.name]).map(c => c.name);
+const picked = () => (S.state?.clients || []).filter(c => !c.registered && !c.manual && S.pick[c.name]).map(c => c.name);
 
 function stepClaude() {
   const clients = S.state?.clients || [];
   if (!clients.length) {
     return `<h2>Add to Claude</h2>${consentCard()}<p>No Claude Desktop or Claude Code was found on this computer. To add it by hand, see README → <i>Connecting to Claude</i>, with the program at:</p><p class="mono">${esc(S.state?.exe)}</p>`;
   }
-  const items = clients.map((c, i) => c.registered
-    ? `<div class="row"><span class="icon ok">${I.ok()}</span><div class="text"><div class="title">${esc(c.name)}</div><div class="sub">Already added</div></div></div>`
+  const items = clients.map((c, i) => c.registered ? row(I.ok(), 'ok', esc(c.name), 'Already added')
+    : c.manual ? row(I.warn, 'warnc', esc(c.name), `Starts another copy: <span class="mono">${esc(c.other)}</span>`)
     : `<div class="row"><label class="check" style="width:100%"><input type="checkbox" data-i="${i}" ${S.pick[c.name] ? 'checked' : ''} ${S.registering ? 'disabled' : ''}><div class="text"><div class="title">${esc(c.name)}${c.other ? ': switch to this copy' : ''}</div><div class="sub">${c.other ? `Now starts another copy: <span class="mono">${esc(c.other)}</span>` : 'Found on this computer'}</div></div></label></div>`).join('');
-  return `<h2>Add to Claude</h2>${consentCard()}<p>Choose where Claude gets access:</p>
-    <div class="card rows">${items}</div>
+  // Claude Code is changed with its own command, which isn't found here.
+  const byHand = clients.some(c => c.manual && !c.registered)
+    ? `<div id="by-hand"><p>Setup can't change Claude Code, because the command <code>claude</code> wasn't found. To use this copy, change it by hand: see README → <i>Connecting to Claude</i>, with the program at:</p><p class="mono">${esc(S.state?.exe)}</p><p class="small"><a data-link="help:claude-does-not-show-the-tools" tabindex="0" role="link">Help with this</a></p></div>` : '';
+  return `<h2>Add to Claude</h2>${consentCard()}${addable().length ? '<p>Choose where Claude gets access:</p>' : ''}
+    <div class="card rows">${items}</div>${byHand}
     <p class="small" style="margin-top:14px">Claude can read and organise mail and write drafts. It can't permanently delete anything. Sending is off until you switch it on in Settings; then Claude is told to send only a draft you have seen, and you should let your Claude app ask you before every send.</p>
     ${S.registering ? `<div class="busy small">${I.spin} Adding…</div>` : ''}`;
 }
 
 function notAdded() {
-  if (agreed()) return 'Proton Mail MCP is set up, but not added to Claude yet. Set up again to add it.';
+  if (agreed()) return 'Proton Mail MCP is set up, but not added to Claude yet. To add it, open <i>Proton Mail MCP</i> again and choose <i>' + addButton() + '</i> on its Status page.';
   return S.state?.consent?.answer === 'ask' && (S.state?.clients || []).some(c => c.registered)
     ? 'You didn\'t answer where your mail may go. Claude keeps the access it had: open <i>Proton Mail MCP</i> again and choose <i>Settings</i> to answer or withdraw.'
     : 'Claude has no access to your mail, because you haven\'t agreed to it. Set up again if you change your mind.';
@@ -412,8 +417,15 @@ const shortPath = p => {
 };
 
 // The navigation pane: the app, its pages, and Close.
+// The mark next to Status in the menu.
+function navMark() {
+  if (!S.status || S.checking) return '';
+  const [m, says] = S.status?.failed ? ['fail', 'needs fixing'] : inNoClaude() ? ['warn', startsOther() ? 'Claude starts another copy' : 'not added to Claude'] : ['ok', 'works'];
+  return `<span class="mark ${m}" aria-label="${says}"></span>`;
+}
+
 function appNav(v) {
-  const mark = n => n === 'status' && S.status && !S.checking ? `<span class="mark ${S.status.failed ? 'fail' : 'ok'}" aria-label="${S.status.failed ? 'needs fixing' : 'works'}"></span>` : '';
+  const mark = n => n === 'status' ? navMark() : '';
   return `<div class="brand"><span class="brandicon">${ICON()}</span><div><b>Proton Mail MCP</b><span>${esc(S.state?.version || '')}</span></div></div>
     <ol class="steps">${VIEWS.map(([n, label]) => `<li class="nav ${n === v ? 'current' : ''}" data-view="${n}" tabindex="0" role="link" ${n === v ? 'aria-current="page"' : ''}><span class="navicon">${G[n]}</span>${label}${mark(n)}</li>`).join('')}</ol>
     <span class="navspacer"></span>
@@ -426,6 +438,30 @@ const srow = (icon, title, sub, control, extra = '', iconClass = '') =>
   `<div class="srow"><span class="sicon ${iconClass}">${icon}</span><div class="text"><div class="title">${title}</div>${sub ? `<div class="sub">${sub}</div>` : ''}${extra}</div>${control}</div>`;
 const toggle = (id, on, disabled) =>
   `<label class="toggle"><span>${on ? 'On' : 'Off'}</span><input type="checkbox" role="switch" id="${id}" ${on ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span class="switch" aria-hidden="true"></span></label>`;
+
+// No Claude app starts this copy, though the owner hasn't said no: Claude
+// can't reach the mailbox, however well Bridge works (issue #243).
+const inNoClaude = () => S.state?.consent?.answer !== 'no' && !inClaude().length;
+const startsOther = () => (S.state?.clients || []).some(c => c.other);
+// The apps this window can add the program to: not those it can't change.
+const addable = () => (S.state?.clients || []).filter(c => !c.registered && !c.manual);
+const addButton = () => addable().length ? 'Add to Claude…' : startsOther() ? 'How to change it' : 'How to add it';
+
+// The Claude apps on this computer. One that doesn't have the program can be
+// added from its row. That is a choice, not a fault, so it has no warning.
+function usedBy() {
+  const no = S.state?.consent?.answer === 'no', dis = S.adding ? 'disabled' : '';
+  // Adding needs Bridge to be right, but not its SMTP: that is only sending.
+  const broken = (S.status?.steps || []).some(s => s.status === 'fail' && s.name !== 'SMTP');
+  const rows = (S.state?.clients || []).map((c, i) => {
+    const add = S.adding === c.name ? `<span class="busy small" id="adding" role="status" tabindex="-1">${I.spin} Adding…</span>` : no || broken || c.manual ? '' : `<button class="btn small" data-add="${i}" aria-label="${c.other ? 'Use this copy in' : 'Add to'} ${esc(c.name)}" ${dis}>${c.other ? 'Use this copy' : 'Add'}</button>`;
+    return srow(G.app, esc(c.name),
+      c.registered ? 'Connected' : c.other ? `Starts another copy: <span class="mono">${esc(c.other)}</span>` : 'Not added',
+      c.registered ? `<span class="icon ok">${I.ok()}</span>` : `<div class="ctls">${add}${c.other ? `<span class="icon warnc">${I.warn}</span>` : ''}</div>`);
+  }).join('');
+  const note = S.addError ? `<div role="alert">${banner('error', "That didn't work", esc(S.addError))}</div>` : S.addNote ? `<p class="small" id="add-note" role="status" tabindex="-1" style="margin-top:8px">${esc(S.addNote)}</p>` : '';
+  return rows ? `<h3>Used by</h3><div class="card">${rows}</div>${note}` : '';
+}
 
 function viewStatus() {
   const head = `<h1>Status</h1>`;
@@ -445,8 +481,11 @@ function viewStatus() {
   const reads = S.state?.consent?.answer !== 'no' && inClaude().length > 0;
   const cannot = fail?.name === 'SMTP' ? (reads ? "Claude can read your mail and write drafts, but not send." : "Bridge works for reading mail, but not for sending.") : "Claude can't reach your mailbox until this works.";
   const open = S.detailsOpen ?? !!r.failed;
-  const failed = r.steps.filter(s => s.status === 'fail').length;
+  const count = st => r.steps.filter(s => s.status === st).length;
+  const failed = count('fail'), notes = count('advice');
+  const passed = `${count('ok')} ${count('ok') === 1 ? 'check' : 'checks'} passed` + (notes ? `, ${notes} ${notes === 1 ? 'note' : 'notes'}` : '');
   const off = S.state?.consent?.answer === 'no';
+  const other = startsOther();
   // When setting up again is the fix, its button sits with the message. If
   // the program on the port may not be Bridge, the warning leads and the
   // button is the quiet choice (issue #232). It only starts setup.
@@ -461,17 +500,18 @@ function viewStatus() {
        <div class="card fix"><span class="icon err">${I.err}</span><div class="text"><div class="title">${fail?.hint ? hintHTML(fail.hint) : 'Fix it, then check again.'}</div>${fail?.help ? `<div class="sub"><a data-help="${esc(fail.help)}" tabindex="0">Help with this</a></div>` : ''}</div><button class="btn primary" id="check-again">Check again</button></div>`
     : off
     ? `<div class="card hero"><div class="badge busy" style="color:var(--fg2)">${G.shield}</div><div class="text"><div class="htitle">Claude has no access</div><div class="sub">Bridge works, but you haven't agreed to let Claude read your mail, or you have withdrawn it.</div></div><button class="btn primary" data-view="settings">Open Settings</button></div>`
+    : inNoClaude()
+    ? `<div class="card hero"><div class="badge warned">${G.app}</div><div class="text"><div class="htitle">${other ? 'Claude starts another copy' : 'Not added to Claude yet'}</div><div class="sub" id="add-why">${other
+      ? 'Bridge works, but your Claude app starts another copy of Proton Mail MCP, not this one.'
+      : `Bridge works, but Claude can't reach your mailbox until you add Proton Mail MCP to ${addable().length ? 'a Claude app' : 'Claude. No Claude app was found on this computer'}.`}</div></div><button class="btn primary" id="add-claude" aria-describedby="add-why">${addButton()}</button></div>`
     : `<div class="card hero"><div class="badge">${G.check}</div><div class="text"><div class="htitle">Everything works</div><div class="sub">Claude can reach your mailbox through Proton Mail Bridge.</div></div><button class="btn" id="check-again">Check again</button></div>`;
-  const clients = (S.state?.clients || []).map(c => srow(G.app, esc(c.name),
-    c.registered ? 'Connected' : c.other ? `Starts another copy: <span class="mono">${esc(c.other)}</span>` : 'Not added',
-    `<span class="icon ${c.registered ? 'ok' : 'warnc'}">${c.registered ? I.ok() : I.warn}</span>`)).join('');
   const ask = !r.failed && S.state?.consent?.answer === 'ask'
     ? `<div class="card" style="margin-bottom:8px">${srow(G.shield, 'Where may your mail go?', 'What Claude reads is sent to Anthropic. Please read about it and answer. Claude works as before until you do.', '<button class="btn small" data-view="settings">Answer…</button>')}</div>` : '';
   return head + hero + ask +
-    `<div class="card expander"><div class="srow" id="details" tabindex="0" role="button" aria-expanded="${open}"><div class="text"><div class="title">Details</div><div class="sub">${failed ? `${failed} of ${r.steps.length} checks failed` : `${r.steps.length} checks passed`}</div></div><span class="chev">${open ? G.chevUp : G.chevDown}</span></div>
+    `<div class="card expander"><div class="srow" id="details" tabindex="0" role="button" aria-expanded="${open}"><div class="text"><div class="title">Details</div><div class="sub">${failed ? `${failed} of ${r.steps.length} checks failed` : passed}</div></div><span class="chev">${open ? G.chevUp : G.chevDown}</span></div>
       ${open ? `<div class="rows details">${details}</div>` : ''}</div>
-    ${clients ? `<h3>Used by</h3><div class="card">${clients}</div>` : ''}
-    ${fixCard ? '' : '<p class="small" style="margin-top:14px">Bridge reset, a new Bridge password, or a new Claude app? <a id="setup-again" tabindex="0">Set up again</a></p>'}`;
+    ${usedBy()}
+    ${fixCard ? '' : '<p class="small" style="margin-top:14px">Bridge reset, or a new Bridge password? <a id="setup-again" tabindex="0">Set up again</a></p>'}`;
 }
 
 // Settings: the answer to where the mail may go, and how to withdraw it.
@@ -502,10 +542,14 @@ async function setConsent(agree) {
     S.consentError = r.problem || '';
     const added = (r.state.clients || []).some(c => c.registered);
     S.consentNote = !agree ? 'Withdrawn. Claude has no access to your mail any more.' + (r.removed.length ? ` Removed from ${r.removed.join(' and ')}.` : '')
-      : added ? 'Saved.' : 'Saved. Proton Mail MCP is not in Claude yet: choose Status, then Set up again.';
+      : added ? 'Saved.' : 'Saved. Proton Mail MCP is not in Claude yet: choose Status, then ' + addButton();
   } catch (e) { S.consentError = e.message; }
-  S.savingConsent = false; S.askWithdraw = false; renderApp();
+  S.savingConsent = false; S.askWithdraw = false; S.checking = true; renderApp();
   focusOn(S.state.consent.answer === 'yes' ? '#withdraw' : '#agree-now');
+  // Status has to follow. The answer is shown first: the check can take a
+  // while. Another page isn't drawn again, which would lose the focus.
+  if (!await recheck() || S.state.mode !== 'app') return;
+  if (S.view === 'status') renderApp(); else { $('.mark')?.remove(); $('[data-view="status"]').insertAdjacentHTML('beforeend', navMark()); }
 }
 
 // renderApp replaces the page, so what had the focus is gone: put it back.
@@ -597,6 +641,8 @@ function renderApp() {
   act('[data-help]', function () { call('openLink', { name: 'help:' + this.dataset.help }).catch(() => {}); });
   act('#setup-again', setUpAgain);
   act('[data-setup]', setUpAgain);
+  act('#add-claude', () => chooseClaude());
+  document.querySelectorAll('[data-add]').forEach(el => { el.onclick = () => addTo(S.state.clients[+el.dataset.add].name); });
   act('#withdraw', () => { S.askWithdraw = true; S.consentNote = ''; renderApp(); focusOn('#withdraw-no'); });
   act('#withdraw-no', () => { S.askWithdraw = false; renderApp(); focusOn('#withdraw'); });
   act('#withdraw-yes', () => setConsent(false));
@@ -610,20 +656,56 @@ function renderApp() {
 
 function show(view) { S.view = view; renderApp(); $('#content').focus({ preventScroll: true }); }
 
+// recheck runs the check. The Claude apps come with its answer, so the
+// heading, the rows and the details always say the same (issue #243). It
+// returns false when a later one has started: that one's answer counts.
+async function recheck() {
+  const n = ++S.checks;
+  let r;
+  try { r = await call('runCheck'); } catch (e) { r = { failed: true, steps: [{ name: 'check', title: "Couldn't run the check", status: 'fail', detail: e.message }] }; }
+  if (n !== S.checks) return false;
+  S.status = r; S.checking = false;
+  if (r.clients) S.state.clients = r.clients;
+  return true;
+}
+
 async function runStatus() {
-  S.checking = true; S.detailsOpen = undefined; renderApp();
-  try { S.status = await call('runCheck'); } catch (e) { S.status = { failed: true, steps: [{ name: 'check', title: "Couldn't run the check", status: 'fail', detail: e.message }] }; }
-  S.checking = false;
+  S.checking = true; S.detailsOpen = undefined; S.addNote = S.addError = ''; renderApp();
+  if (!await recheck()) return;
   const opening = !S.view;
-  if (opening) S.view = S.status.failed ? 'status' : 'settings';
+  if (opening) S.view = S.status.failed || inNoClaude() ? 'status' : 'settings';
   renderApp();
   // Straight to the fix when the window opens because of the problem. Where
   // the program on the port is in doubt, that is not the setup link.
   if (opening && S.status.failed) focusOn($('#fix-setup') ? '#fix-setup' : '#check-again');
+  else if (opening) focusOn('#add-claude');
+}
+
+// Straight to the setup step that adds the program to Claude: Bridge works
+// and the owner has signed in before. That step asks where the mail may go
+// if they haven't said yes.
+function chooseClaude(name) {
+  setUpAgain();
+  S.addOnly = true; S.user = S.state.user; if (name) S.pick[name] = true;
+  go(3);
+}
+
+// addTo adds the program to one Claude app from its row on Status.
+async function addTo(name) {
+  if (!agreed()) { chooseClaude(name); return; }
+  S.adding = name; S.addNote = S.addError = ''; renderApp(); focusOn('#adding');
+  try {
+    const [r] = await call('register', { names: [name], agree: false });
+    if (r?.ok) S.addNote = `Added to ${name}. Restart ${name} to use it there.`; else S.addError = r?.error || `${name} was not found.`;
+  } catch (e) { S.addError = e.message; }
+  await recheck();
+  S.adding = ''; renderApp();
+  // To what it says, or back to the button that can be tried again.
+  focusOn(S.addError ? `[data-add="${S.state.clients.findIndex(c => c.name === name)}"]` : '#add-note');
 }
 
 function setUpAgain() {
-  S.state.mode = 'setup'; S.fromApp = true; S.step = 0; S.agree = false; S.pick = {}; S.registered = null;
+  S.state.mode = 'setup'; S.fromApp = true; S.addOnly = false; S.step = 0; S.agree = false; S.pick = {}; S.registered = null;
   render(); $('#content').focus({ preventScroll: true });
 }
 
@@ -699,7 +781,7 @@ async function saveSettings(change, confirmSend = false) {
 // On the Claude step: Add while there is something to add, Next when a
 // client already has it and none is ticked.
 const inClaude = () => (S.state?.clients || []).filter(c => c.registered).map(c => ({ name: c.name, ok: true }));
-const toAdd = () => (S.state?.clients || []).some(c => !c.registered) && (picked().length > 0 || !inClaude().length);
+const toAdd = () => addable().length > 0 && (picked().length > 0 || !inClaude().length);
 const claudeButton = () => { $('#next').textContent = toAdd() ? 'Add' : 'Next'; $('#next').disabled = !canNext(); };
 function canNext() {
   switch (S.step) {
@@ -791,7 +873,7 @@ async function register() {
 }
 
 // Not now: nothing is added and no answer is saved.
-function notNow() { S.registered = agreed() ? inClaude() : []; S.agree = false; go(4); }
+function notNow() { if (S.addOnly) { backToApp(); return; } S.registered = agreed() ? inClaude() : []; S.agree = false; go(4); }
 
 function go(step) {
   S.step = step; S.reveal = false; S.signInError = step === 2 ? S.signInError : '';
@@ -836,7 +918,8 @@ mq.addEventListener('change', theme);
   if (/^#[0-9a-f]{6}$/i.test(a.dark || '')) document.documentElement.style.setProperty('--sys-accent-dark', a.dark);
   theme(); render();
   if (S.state?.mode === 'app') {
-    // Opens on Status when a step fails, else on Settings (issue #176).
+    // Opens on Status when a step fails or no Claude app has the program,
+    // else on Settings (issues #176 and #243).
     S.view = S.state.start === 'settings' ? 'settings' : null;
     try { S.settings = await call('getSettings'); } catch (e) { S.fatal = e.message; }
     render();
