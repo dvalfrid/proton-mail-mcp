@@ -120,13 +120,22 @@ The Windows package is [`Codeby.ProtonMailMCP`](https://github.com/microsoft/win
 - **By hand,** to send a held release or try again: Actions → Submit to Winget → Run workflow → the tag, e.g. `v0.9.0`.
 - **Never sent:** release candidates. Nor is a version sent while another pull request for the package is open: the run then ends with a warning, and you start it again when that one is merged or closed.
 
-**The token.** `winget-submit.yml` needs the repository secret `WINGET_TOKEN`: a **classic** personal access token of the account that owns the `winget-pkgs` fork, with the scope `public_repo` only. `wingetcreate` [doesn't support fine-grained tokens](https://github.com/microsoft/winget-create/blob/main/doc/token.md).
+**The token.** `winget-submit.yml` needs the repository secret `WINGET_TOKEN`, and uses it only to open the pull request in `microsoft/winget-pkgs`. It is a **classic** personal access token of the account the pull request comes from (the one with the `winget-pkgs` fork), with the scope `public_repo` only. `wingetcreate` [doesn't support fine-grained tokens](https://github.com/microsoft/winget-create/blob/main/doc/token.md).
 
 1. **Create:** GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic). Tick `public_repo`, set 90 days, and put the end date in your calendar.
-2. **Store:** `gh secret set WINGET_TOKEN --repo dvalfrid/proton-mail-mcp` asks for the value, so it stays out of the shell history.
+2. **Store:** `gh secret set WINGET_TOKEN --repo <owner>/<repo>` asks for the value, so it stays out of the shell history.
 3. **Renew:** open the token on the same page → **Regenerate token**, then store it again as in step 2. The old value stops working at once, everywhere it is used.
 
 Without a working token only the winget run fails; the release is not affected. Store a new one, then run Submit to Winget with the tag.
+
+> **Owner:** `dvalfrid/rigstats` uses the same token. When you renew it, store the new value in `dvalfrid/proton-mail-mcp` and `dvalfrid/rigstats` at the same time.
+
+**In your own fork** the winget step is set up for this project's package:
+
+- Publishing to winget takes your own token, your own fork of `microsoft/winget-pkgs` and your own package id: set `PACKAGE_ID` in `winget-submit.yml`, which is `Codeby.ProtonMailMCP`. The workflow only updates a package (`wingetcreate update`), so the first version of a new id has to be submitted to `winget-pkgs` by hand. The download links follow the repository the workflow runs in.
+- The step only runs after a published release, and `release.yml` publishes nothing until the Windows binaries are signed. Its `sign-windows` job uses this project's Azure Artifact Signing account and `AZURE_*` secrets, so change that to your own first.
+- The program's update check (`internal/fetch/release.go`) and the installer (`installer/proton-mail-mcp.nsi`) point at `dvalfrid/proton-mail-mcp`. Change them before you publish a package of your own.
+- If you don't want winget, leave `WINGET_TOKEN` unset: the Submit to Winget run then fails with "WINGET_TOKEN is missing" and the release stays as it is. To skip the run, remove the `winget` job from `release.yml`.
 
 ## Continuous integration
 
