@@ -51,7 +51,7 @@ Install without a terminal, and updates that keep Claude's registration:
 - ✅ Installer (#89): per user, fixed folder, setup on first install, silent updates, uninstall that removes the program from Claude.
 - ✅ Setup switches a registration of another copy to the installed one (#103).
 - ✅ Project icon in the exes, the wizard, the installer and `assets/` (#98).
-- ✅ A winget package, `Codeby.ProtonMailMCP` (0.8.0). New versions are submitted by hand; automating that is still open (#32).
+- ✅ A winget package, `Codeby.ProtonMailMCP` (0.8.0). New stable versions are submitted automatically after the release (#32).
 
 ## 0.4 — Drafts and attachments
 
