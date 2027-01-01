@@ -53,11 +53,11 @@ const failing = {
 window.__pmcp = (id, method, args) => {
   const reply = v => setTimeout(() => window.__pmcpDone(id, true, v), 0);
   switch (method) {
-    case 'state': reply(window.__app ? { platform: 'windows', mode: 'app', version: '0.6.0', user: 'alice@example.com', savedPassword: true,
+    case 'state': reply(window.__app ? { platform: 'windows', mode: 'app', version: window.__version, user: 'alice@example.com', savedPassword: true,
       store: 'Windows Credential Manager', canVerifyOwner: true, accent: {}, consent, consentText: window.__consentText,
       exe: 'C:\\Users\\alice\\AppData\\Local\\Programs\\proton-mail-mcp\\proton-mail-mcp.exe',
       clients: [{ name: 'Claude Desktop', registered: consent.answer !== 'no' && !/-not-added$|-one-app$/.test(window.__case) }, { name: 'Claude Code', registered: consent.answer !== 'no' && !/-not-added$/.test(window.__case) }], tools: [] }
-      : { platform: 'windows', version: '0.6.0', user: 'alice@example.com', savedPassword: false,
+      : { platform: 'windows', version: window.__version, user: 'alice@example.com', savedPassword: false,
       store: 'Windows Credential Manager', canVerifyOwner: true, accent: {}, consent, consentText: window.__consentText,
       exe: 'C:\\Program Files\\proton-mail-mcp\\proton-mail-mcp.exe',
       clients: [{ name: 'Claude Desktop', registered: false }, { name: 'Claude Code', registered: false }] }); break;
@@ -72,7 +72,7 @@ window.__pmcp = (id, method, args) => {
       defaultOutboxDir: 'C:\\Users\\alice\\Documents\\Proton Mail MCP outbox', maxChanges: 200, defaultMaxChanges: 200, allowSend: true, locked: {},
       labelColors: { Work: 'blue', Family: 'green', Receipts: 'yellow' },
       colors: [['red', '🔴'], ['orange', '🟠'], ['yellow', '🟡'], ['green', '🟢'], ['blue', '🔵'], ['purple', '🟣'], ['brown', '🟤'], ['black', '⚫'], ['white', '⚪']].map(([name, emoji]) => ({ name, emoji })) }); break;
-    case 'checkUpdate': reply({ running: '0.6.0', latest: '0.6.0', update_available: false, message: 'You have the latest version (0.6.0).' }); break;
+    case 'checkUpdate': reply({ running: window.__version, latest: window.__version, update_available: false, message: 'You have the latest version (' + window.__version + ').' }); break;
     case 'findBridge': reply({ addr: '127.0.0.1:1143', answers: true, isBridge: true, installed: true,
       fingerprint: '5C:1E:9A:04:7D:B2:63:F0:8A:21:CE:47:93:0B:D8:6F:12:A5:3E:C9:70:4D:E1:88:2B:96:F4:0C:57:A3:1D:6E',
       looksLikeBridge: true, ownerKnown: true, verified: window.__case !== 'bridge-updated', updated: window.__case === 'bridge-updated',
@@ -81,6 +81,20 @@ window.__pmcp = (id, method, args) => {
   }
   return Promise.resolve();
 };`
+
+// released is the latest stable version, as release-please records it, so the
+// screenshots show the release they were taken for.
+func released() string {
+	data, err := os.ReadFile(".release-please-manifest.json")
+	if err != nil {
+		log.Fatal("run from the repository root: ", err)
+	}
+	var manifest map[string]string
+	if err := json.Unmarshal(data, &manifest); err != nil || manifest["."] == "" {
+		log.Fatal("no version in .release-please-manifest.json: ", err)
+	}
+	return manifest["."]
+}
 
 func main() {
 	if len(os.Args) != 3 {
@@ -117,6 +131,7 @@ func main() {
 		log.Fatal(err)
 	}
 	w.Init(fmt.Sprintf("window.__case = %q; window.__consentText = %s;", arg, text))
+	w.Init(fmt.Sprintf("window.__version = %q;", released()))
 	w.Init(mock)
 	// After the page has loaded its state: the mode, the zoom, and the step.
 	w.Init(fmt.Sprintf(`addEventListener('load', () => setTimeout(() => {
