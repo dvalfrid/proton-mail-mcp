@@ -131,6 +131,9 @@ h2 { font-size: clamp(28px, 3.4vw, 38px); letter-spacing: -.015em; line-height: 
 pre.cmd { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; margin: 0; background: var(--code); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; overflow-x: auto; user-select: all; }
 .install ul { margin: 0; padding-left: 20px; color: var(--fg2); font-size: 15.5px; }
 .install .btn { align-self: flex-start; }
+.pkg { align-self: flex-start; display: flex; flex-wrap: wrap; max-width: 100%; border-radius: 4px; overflow: hidden; font: 600 12px/1 system-ui, sans-serif; color: #fff; text-decoration: none; }
+.pkg span { padding: 5px 8px; background: #555; }
+.pkg span + span { background: #0078d4; overflow-wrap: anywhere; }
 
 /* Roadmap */
 .road { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
@@ -342,6 +345,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 20px; }
         <h3>winget</h3>
         <pre class="cmd">winget install Codeby.ProtonMailMCP</pre>
         <p style="margin:0;color:var(--fg2);font-size:15.5px">The same installer, through Windows' package manager. Update with <code>winget upgrade</code>.</p>
+        <a class="pkg" href="https://github.com/microsoft/winget-pkgs/tree/master/manifests/c/Codeby/ProtonMailMCP"><span>winget</span> <span>Codeby.ProtonMailMCP</span></a>
       </div>
       <div class="card">
         <h3>macOS and Linux</h3>
