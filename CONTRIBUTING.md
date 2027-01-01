@@ -122,11 +122,22 @@ The Windows package is [`Codeby.ProtonMailMCP`](https://github.com/microsoft/win
 
 **The token.** `winget-submit.yml` needs the repository secret `WINGET_TOKEN`: a **classic** personal access token of the account that owns the `winget-pkgs` fork, with the scope `public_repo` only. `wingetcreate` [doesn't support fine-grained tokens](https://github.com/microsoft/winget-create/blob/main/doc/token.md).
 
-1. **Create:** GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic). Tick `public_repo`, set 90 days, and put the end date in your calendar.
-2. **Store:** `gh secret set WINGET_TOKEN --repo dvalfrid/proton-mail-mcp` asks for the value, so it stays out of the shell history.
-3. **Renew:** open the token on the same page → **Regenerate token**, then store it again as in step 2. The old value stops working at once, everywhere it is used.
+The token is **shared with [`dvalfrid/rigstats`](https://github.com/dvalfrid/rigstats)**: `WINGET_TOKEN` has the same value in both repositories. Regenerating it stops the old value at once in both, so the new one must go into both at the same time.
 
-Without a working token only the winget run fails; the release is not affected. Store a new one, then run Submit to Winget with the tag.
+The usual way is the owner's script, `token.ps1 WINGET_TOKEN`, kept in a private repository. Start it **before** you regenerate the token: it checks the new value and stores it in both repositories.
+
+By hand, if you don't have the script:
+
+1. **Create** (the first time): GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic). Tick `public_repo`, set 90 days, and put the end date in your calendar.
+2. **Renew** (after that): open the token on the same page → **Regenerate token**.
+3. **Store** the same value in both repositories. Each command asks for it, so it stays out of the shell history:
+
+   ```powershell
+   gh secret set WINGET_TOKEN --repo dvalfrid/proton-mail-mcp
+   gh secret set WINGET_TOKEN --repo dvalfrid/rigstats
+   ```
+
+Without a working token only the winget run fails; the release is not affected. Store a new one in both repositories, then run Submit to Winget with the tag.
 
 ## Continuous integration
 
