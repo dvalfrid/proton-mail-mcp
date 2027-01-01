@@ -114,10 +114,11 @@ Closes #N
 
 The Windows package is [`Codeby.ProtonMailMCP`](https://github.com/microsoft/winget-pkgs/tree/master/manifests/c/Codeby/ProtonMailMCP). When a release is published, `release.yml` starts `winget-submit.yml`, which opens the pull request for the new version in `microsoft/winget-pkgs`. Microsoft's checks and moderators take it from there. `wingetcreate update` starts from the manifest winget already has and changes the version, the two installers (x64 and arm64), the release date and the release notes link. To change anything else, such as the description, edit the manifest in `winget-pkgs` by hand.
 
-- **Hold a release back:** put the label `winget: hold` on the release PR **before** merging it. The release is published as usual, only not sent to winget.
-- **Send it later, or try again:** Actions → Submit to Winget → Run workflow → the tag, e.g. `v0.9.0`.
+- **Automatic** is the default: every stable release is sent once it is published.
+- **Off for one release:** put the label `winget: hold` on the release PR **before** merging it. The release is published as usual, only not sent to winget.
+- **Off when you start the build by hand** (Actions → Release → Run workflow): untick *Submit to winget once published*, or `gh workflow run release.yml -f tag=<tag> -f winget_submit=false`. Do this when you build an old tag again, so that winget isn't offered an older version.
+- **By hand,** to send a held release or try again: Actions → Submit to Winget → Run workflow → the tag, e.g. `v0.9.0`.
 - **Never sent:** release candidates. Nor is a version sent while another pull request for the package is open: the run then ends with a warning, and you start it again when that one is merged or closed.
-- **Building an old tag again** (Actions → Release): untick *Submit to winget*, so that winget isn't offered an older version.
 
 **The token.** `winget-submit.yml` needs the repository secret `WINGET_TOKEN`: a **classic** personal access token of the account that owns the `winget-pkgs` fork, with the scope `public_repo` only. `wingetcreate` [doesn't support fine-grained tokens](https://github.com/microsoft/winget-create/blob/main/doc/token.md).
 
