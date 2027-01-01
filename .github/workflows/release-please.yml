@@ -26,6 +26,7 @@ jobs:
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
+      sha: ${{ steps.release.outputs.sha }}
 
     steps:
       - name: Run Release Please
@@ -43,18 +44,31 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # The release PR's `winget: hold` label, set before merging, keeps this
+      # release off winget; submit it later from Actions → Submit to Winget.
       - name: Dispatch release workflow
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           # Passed as data, not spliced into the script (issue #75).
           TAG: ${{ needs.release-please.outputs.tag_name }}
+          # The release PR's merge commit, also if main has moved on since.
+          RELEASE_SHA: ${{ needs.release-please.outputs.sha }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
+            const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              commit_sha: process.env.RELEASE_SHA || context.sha,
+            });
+            const hold = prs.some(pr => pr.labels.some(l => l.name === 'winget: hold'));
+            core.info(prs.length === 0
+              ? 'Winget: no release PR found for this commit, will be submitted'
+              : hold ? 'Winget: held by the release PR\'s "winget: hold" label' : 'Winget: will be submitted');
             await github.rest.actions.createWorkflowDispatch({
               owner: context.repo.owner,
               repo: context.repo.repo,
               workflow_id: 'release.yml',
               ref: 'main',
-              inputs: { tag: process.env.TAG },
+              inputs: { tag: process.env.TAG, winget_submit: hold ? 'false' : 'true' },
             })
