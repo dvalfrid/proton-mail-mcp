@@ -2,6 +2,8 @@
 
 # proton-mail-mcp
 
+[![winget](https://img.shields.io/winget/v/Codeby.ProtonMailMCP?label=winget&color=0078D4)](https://github.com/microsoft/winget-pkgs/tree/master/manifests/c/Codeby/ProtonMailMCP)
+
 An MCP server that lets Claude manage a Proton Mail inbox through
 [Proton Mail Bridge](https://proton.me/mail/bridge) (local IMAP/SMTP).
 
