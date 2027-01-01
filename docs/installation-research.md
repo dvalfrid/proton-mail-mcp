@@ -236,7 +236,7 @@ Researched 2026-11-11. Scope: facts needed for a cross-platform `setup` wizard, 
 
   Install path for portables and the Links folder (`%LOCALAPPDATA%\Microsoft\WinGet\Links`) are not stated in the schema page; they come from winget-cli issues. Inferred / unconfirmed; `winget install` of a test package would confirm.
 
-  Manifest sketch (Inferred from the schema): `InstallerType: zip`, `NestedInstallerType: portable`, `NestedInstallerFiles: [{RelativeFilePath: proton-mail-mcp_<v>_windows_amd64\proton-mail-mcp.exe, PortableCommandAlias: proton-mail-mcp}]`, x64 and arm64 installers. `wingetcreate update <Id> --urls "<zip-x64>|x64" "<zip-arm64>|arm64"` (exact multi-URL syntax: check `wingetcreate update --help`).
+  Manifest sketch (Inferred from the schema): `InstallerType: zip`, `NestedInstallerType: portable`, `NestedInstallerFiles: [{RelativeFilePath: proton-mail-mcp_<v>_windows_amd64\proton-mail-mcp.exe, PortableCommandAlias: proton-mail-mcp}]`, x64 and arm64 installers. `wingetcreate update <Id> --urls "<zip-x64>|x64" "<zip-arm64>|arm64"` (multi-URL syntax confirmed 2027-01-01 with wingetcreate 1.28.1.0). The package became the installer instead: `Codeby.ProtonMailMCP` is `nullsoft`, user scope, x64 and arm64.
 
 **Signing account: shared vs separate (Inferred, recommendation).**
 
@@ -248,7 +248,7 @@ Researched 2026-11-11. Scope: facts needed for a cross-platform `setup` wizard, 
 1. `build` (unchanged, no secrets) uploads **unsigned** Windows exes as an artifact before zipping.
 2. New `sign-windows` job on `windows-latest`, `environment: release-signing`, `permissions: id-token: write, contents: read`. Steps: `azure/login` (OIDC), `Azure/artifact-signing-action` (SHA-pinned), check `Get-AuthenticodeSignature` = Valid, then zip.
 3. `publish` takes signed zips + other archives, then checksums, attestation and upload as today. Attestation then covers the signed bytes.
-4. `winget` job (or dispatched `winget-submit.yml` as in rigstats) after publish, skipped for pre-releases; honour a `winget: hold` label. Prefer a fine-grained token limited to the owner's `winget-pkgs` fork, if wingetcreate accepts one (unconfirmed); else the same 90-day classic PAT pattern.
+4. `winget` job (or dispatched `winget-submit.yml` as in rigstats) after publish, skipped for pre-releases; honour a `winget: hold` label. Prefer a fine-grained token limited to the owner's `winget-pkgs` fork, if wingetcreate accepts one (it doesn't: [token.md](https://github.com/microsoft/winget-create/blob/main/doc/token.md)); else the same 90-day classic PAT pattern.
 5. Since release-please dispatches `release.yml` with `GITHUB_TOKEN`, the approval wait in `release-signing` just pauses that run; no change to release-please needed. Verified for the dispatch part; the waiting behaviour is how environments work (Inferred).
 
 **Package identifier.** Documented convention: `Publisher.Package`, Pascal-cased fields, and "Avoid creating multiple publisher folders" ([winget manifest docs][w-manifest]). rigstats uses publisher folder `Codeby`, so `Codeby.ProtonMailMCP` keeps one folder. (Inferred: confirm the exact package name before the first submission; the first version needs `wingetcreate new`, later ones `update`.)
@@ -322,7 +322,7 @@ No new dependency for IMAP/TLS, config JSON or registry reading (`x/sys/windows/
 - Which `claude_desktop_config.json` older Windows MSIX builds read (5.1231 reads the `Claude-Data` one, see §E).
 - Whether Claude Desktop verifies `.mcpb` signatures; quarantine on files extracted from a `.mcpb`.
 - Homebrew formula quarantine; Gatekeeper behaviour when Claude Desktop spawns a quarantined binary; Apple's stapling wording (page not fetchable).
-- Exact winget portable install dirs and multi-arch `wingetcreate update` syntax.
+- Exact winget portable install dirs.
 - go-keyring on headless Linux (expected: D-Bus error).
 - That the GUI deletes `grpcServerConfig.json` after reading it.
 

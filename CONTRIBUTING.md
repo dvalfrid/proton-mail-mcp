@@ -110,6 +110,24 @@ Closes #N
 - A release waits for the owner to approve the `release-signing` environment (Actions → the release run → Review deployments) before the Windows binaries are signed and anything is published.
 - **Release candidates** (`vX.Y.Z-rc.N`) test the installer before a real release: a GitHub pre-release built and signed like a release, but never Latest (the website's download buttons follow `releases/latest`) and never sent to winget. Create it with `gh release create … --prerelease --latest=false`, then `gh workflow run release.yml -f tag=<tag>`; the `/pre-release` skill has the steps.
 
+### Winget
+
+The Windows package is [`Codeby.ProtonMailMCP`](https://github.com/microsoft/winget-pkgs/tree/master/manifests/c/Codeby/ProtonMailMCP). When a release is published, `release.yml` starts `winget-submit.yml`, which opens the pull request for the new version in `microsoft/winget-pkgs`. Microsoft's checks and moderators take it from there. `wingetcreate update` starts from the manifest winget already has and changes the version, the two installers (x64 and arm64), the release date and the release notes link. To change anything else, such as the description, edit the manifest in `winget-pkgs` by hand.
+
+- **Automatic** is the default: every stable release is sent once it is published.
+- **Off for one release:** put the label `winget: hold` on the release PR **before** merging it. The release is published as usual, only not sent to winget.
+- **Off when you start the build by hand** (Actions → Release → Run workflow): untick *Submit to winget once published*, or `gh workflow run release.yml -f tag=<tag> -f winget_submit=false`. Do this when you build an old tag again, so that winget isn't offered an older version.
+- **By hand,** to send a held release or try again: Actions → Submit to Winget → Run workflow → the tag, e.g. `v0.9.0`.
+- **Never sent:** release candidates. Nor is a version sent while another pull request for the package is open: the run then ends with a warning, and you start it again when that one is merged or closed.
+
+**The token.** `winget-submit.yml` needs the repository secret `WINGET_TOKEN`: a **classic** personal access token of the account that owns the `winget-pkgs` fork, with the scope `public_repo` only. `wingetcreate` [doesn't support fine-grained tokens](https://github.com/microsoft/winget-create/blob/main/doc/token.md).
+
+1. **Create:** GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic). Tick `public_repo`, set 90 days, and put the end date in your calendar.
+2. **Store:** `gh secret set WINGET_TOKEN --repo dvalfrid/proton-mail-mcp` asks for the value, so it stays out of the shell history.
+3. **Renew:** open the token on the same page → **Regenerate token**, then store it again as in step 2. The old value stops working at once, everywhere it is used.
+
+Without a working token only the winget run fails; the release is not affected. Store a new one, then run Submit to Winget with the tag.
+
 ## Continuous integration
 
 | Workflow | When | What |
@@ -119,7 +137,8 @@ Closes #N
 | `audit.yml` | Weekly | `govulncheck` against the current `go.sum` |
 | `fuzz.yml` | Weekly, or by hand | Fuzzes the mail parser for real (10 min per target); a crasher is kept as an artifact |
 | `release-please.yml` | Push to `main` | Release PR, tag, then dispatches `release.yml` |
-| `release.yml` | Dispatched per tag | Cross-platform build; Windows exes signed with Azure Artifact Signing in the `release-signing` environment (waits for the owner's approval, OIDC login, no client secret); checksums, attestation, upload to the release |
+| `release.yml` | Dispatched per tag | Cross-platform build; Windows exes signed with Azure Artifact Signing in the `release-signing` environment (waits for the owner's approval, OIDC login, no client secret); checksums, attestation, upload to the release; then dispatches `winget-submit.yml` |
+| `winget-submit.yml` | Dispatched per stable release, or by hand | Opens the [winget](#winget) pull request with a pinned `wingetcreate` |
 | Dependabot | Weekly | Grouped updates for actions, Go modules and pinned tools; no majors |
 
 All actions are pinned to a commit SHA, with the version in a comment.

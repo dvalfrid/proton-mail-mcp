@@ -7,7 +7,7 @@ What a pre-release reaches, and what it doesn't — checked against the code:
 
 - **Built and signed like a release.** `release.yml` builds whatever tag it is given (it checks out `inputs.tag`), signs the Windows exes and installers after the owner approves `release-signing`, then uploads to that tag's release.
 - **Not Latest.** The website's download buttons go to `releases/latest`, which never points at a pre-release. **Latest** stays on the last real release.
-- **Not sent to winget.** Submission is by hand today. If it is ever automated, it must skip pre-releases.
+- **Not sent to winget.** `release.yml` submits stable releases by itself once they are published, but skips a pre-release, and `winget-submit.yml` refuses one, also when started by hand.
 - **Visible to anyone** on the releases page, marked **Pre-release**.
 - **The version is the tag's:** `0.4.0-rc.1` in the binaries (`-X main.version`), the installer's title and "Installed apps". The file version is `0.4.0.0`, the same as the real release's. Installing the real release over an RC is an ordinary update.
 - **Release Please doesn't move:** its version comes from `.release-please-manifest.json`, not from tags.

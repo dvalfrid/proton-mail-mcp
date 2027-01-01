@@ -1,0 +1,118 @@
+name: Submit to Winget
+
+# Opens the pull request in microsoft/winget-pkgs for a published release.
+# Started by release.yml (unless the release PR carried `winget: hold`), or by
+# hand: Actions → Submit to Winget → Run workflow → the tag. Its own workflow,
+# so a missing or expired WINGET_TOKEN never touches the release itself.
+# See CONTRIBUTING.md#winget.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release tag, e.g. v0.9.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# One at a time, so the check for an open pull request sees the previous run's.
+concurrency:
+  group: winget-submit
+  cancel-in-progress: false
+
+env:
+  PACKAGE_ID: Codeby.ProtonMailMCP
+
+jobs:
+  submit:
+    name: Submit to winget-pkgs
+    runs-on: windows-latest
+
+    steps:
+      # Without a token wingetcreate would start an interactive login.
+      - name: Check that WINGET_TOKEN is set
+        shell: pwsh
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if (-not $env:WINGET_TOKEN) {
+            Write-Host "::error title=WINGET_TOKEN is missing::The release is published, but was not sent to winget. Add the repository secret WINGET_TOKEN (CONTRIBUTING.md, section Winget), then run this workflow again with the tag."
+            exit 1
+          }
+
+      - name: Resolve release
+        id: release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          # Stable versions only, by the tag and by what the release says.
+          if ($env:TAG -cnotmatch '\Av\d+\.\d+\.\d+\z') { throw "'$env:TAG' is not a stable vX.Y.Z tag; release candidates never go to winget." }
+          $json = gh release view $env:TAG --json isPrerelease,isDraft,publishedAt,assets
+          if ($LASTEXITCODE -ne 0) { throw "No release '$env:TAG'." }
+          $release = $json | ConvertFrom-Json
+          if ($release.isDraft -or $release.isPrerelease) { throw "'$env:TAG' is a draft or pre-release; winget gets published releases only." }
+          $version = $env:TAG.Substring(1)
+          foreach ($arch in 'amd64', 'arm64') {
+            $name = "proton-mail-mcp_${version}_windows_${arch}_setup.exe"
+            if ($release.assets.name -cnotcontains $name) { throw "'$env:TAG' has no $name." }
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "date=$($release.publishedAt.ToString('yyyy-MM-dd'))" >> $env:GITHUB_OUTPUT
+
+      - name: Check for an open winget-pkgs PR
+        id: existing-pr
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $openPr = gh pr list --repo microsoft/winget-pkgs --search "$env:PACKAGE_ID in:title" --state open --json url --jq '.[0].url'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not look for open pull requests in microsoft/winget-pkgs.' }
+          if ($openPr) {
+            Write-Host "::warning title=Not sent to winget::A pull request for $env:PACKAGE_ID is already open: $openPr. Run this workflow again with the tag when it is merged or closed."
+          }
+          "skip=$(if ($openPr) { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
+
+      - name: Install wingetcreate
+        if: steps.existing-pr.outputs.skip != 'true'
+        shell: pwsh
+        # Pinned release + checksum; bump the tag and the hash together (the
+        # hash is on the release page, in wingetcreate.exe.txt). Older versions
+        # than 1.28 would write the manifest in an older format.
+        env:
+          WINGETCREATE_TAG: v1.28.1.0
+          WINGETCREATE_SHA256: 63d980ba79e97042395bd6eb5992c2db9e01e9e7a8a22958a95c288f27310413
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/microsoft/winget-create/releases/download/$env:WINGETCREATE_TAG/wingetcreate.exe" -OutFile wingetcreate.exe
+          $hash = (Get-FileHash wingetcreate.exe -Algorithm SHA256).Hash
+          if ($hash -ne $env:WINGETCREATE_SHA256) { throw "wingetcreate.exe checksum mismatch: $hash" }
+
+      # `update` starts from the manifest winget has now, so the other fields
+      # stay as they are. The architectures are given, because the installer's
+      # own exe is 32-bit for both.
+      - name: Submit manifest to winget-pkgs
+        if: steps.existing-pr.outputs.skip != 'true'
+        shell: pwsh
+        env:
+          # Read by wingetcreate; --token could end up in a log.
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          # wingetcreate is built for .NET 9; run it on a newer one if the
+          # runner no longer has that.
+          DOTNET_ROLL_FORWARD: Major
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_DATE: ${{ steps.release.outputs.date }}
+        run: |
+          $repo = "https://github.com/$env:GITHUB_REPOSITORY"
+          $base = "$repo/releases/download/$env:TAG/proton-mail-mcp_${env:VERSION}_windows"
+          .\wingetcreate.exe update $env:PACKAGE_ID `
+            --version $env:VERSION `
+            --urls "${base}_amd64_setup.exe|x64|user" "${base}_arm64_setup.exe|arm64|user" `
+            --release-notes-url "$repo/releases/tag/$env:TAG" `
+            --release-date $env:RELEASE_DATE `
+            --no-open `
+            --submit
+          if ($LASTEXITCODE -ne 0) { throw "wingetcreate failed ($LASTEXITCODE)." }

@@ -12,6 +12,11 @@ on:
         description: "Release tag, e.g. v0.1.0"
         required: true
         type: string
+      winget_submit:
+        description: "Submit to winget once published (never for a pre-release)"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -283,3 +288,42 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
         run: gh release upload "$TAG" dist/* --clobber
+
+  # Dispatched, not `on: release` or `workflow_run`: GitHub starts no workflow
+  # from what GITHUB_TOKEN does, except a dispatch. A separate job, so publish
+  # needs no right to start workflows.
+  winget:
+    name: Start winget submission
+    needs: publish
+    if: ${{ inputs.winget_submit }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+
+    steps:
+      - name: Dispatch winget submission
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TAG: ${{ inputs.tag }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const tag = process.env.TAG;
+            const { data: release } = await github.rest.repos.getReleaseByTag({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag,
+            });
+            if (release.prerelease || tag.includes('-')) {
+              core.info(`Winget: ${tag} is a pre-release, not submitted`);
+              return;
+            }
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'winget-submit.yml',
+              ref: 'main',
+              inputs: { tag },
+            });
+            core.info(`Winget: submission of ${tag} started`);
